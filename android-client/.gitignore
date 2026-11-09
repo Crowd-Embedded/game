@@ -1,0 +1,14 @@
+# Android build artifacts
+.gradle/
+build/
+app/build/
+.kotlin/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# IDE
+.idea/
+*.iml
+local.properties

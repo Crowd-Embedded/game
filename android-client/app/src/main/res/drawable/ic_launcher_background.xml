@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The game world is a sunny sky. -->
+    <path
+        android:fillColor="#78C8E8"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Sun: far top-right, clear of the racer. -->
+    <path
+        android:fillColor="#FFE066"
+        android:pathData="M80,2 A12,12 0 1,1 80,26 A12,12 0 1,1 80,2 Z" />
+    <!-- A soft haze where sky meets ground. -->
+    <path
+        android:fillColor="#C8EDF9"
+        android:pathData="M0,48 h108 v8 h-108 z" />
+</vector>

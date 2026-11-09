@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Crowd Lunch</string>
+
+    <!-- Landing -->
+    <string name="landing_tagline">Join the race on the office network.</string>
+    <string name="field_name">Player name</string>
+    <string name="field_name_placeholder">What the room sees</string>
+    <string name="field_host">Backend host</string>
+    <string name="field_host_placeholder">192.168.1.20</string>
+    <string name="field_host_support">Port 8000 is assumed. A hostname or IP works.</string>
+    <string name="autojoin">Autojoin</string>
+    <string name="autojoin_support">Join the next Game Session without tapping again.</string>
+    <string name="join">Join</string>
+
+    <!-- Controller chrome -->
+    <string name="hud_connected">Connected</string>
+    <string name="hud_connecting">Connecting</string>
+    <string name="hud_lost">Reconnecting</string>
+    <string name="stop">Stop</string>
+    <string name="game_code_label">Game Code</string>
+    <string name="game_code_unknown">----</string>
+    <string name="player_count">%1$d of %2$d</string>
+
+    <!-- Game State words on the plate -->
+    <string name="phase_connecting">CONNECTING</string>
+    <string name="phase_waiting">WAITING</string>
+    <string name="phase_countdown">COUNTDOWN</string>
+    <string name="phase_playing">PLAYING</string>
+    <string name="phase_ended">ENDED</string>
+
+    <!-- What the action surface says -->
+    <string name="surface_connecting">CONNECTING</string>
+    <string name="surface_connecting_body">Finding the Game Session</string>
+    <string name="surface_waiting">WAITING</string>
+    <string name="surface_waiting_body">Waiting for Players</string>
+    <string name="surface_waiting_body_count">Waiting for Players · %1$s</string>
+    <string name="surface_waiting_hint">The race starts when enough Players have joined.</string>
+    <string name="surface_get_ready">GET READY</string>
+    <string name="surface_jump">JUMP</string>
+    <string name="surface_finished">FINISHED</string>
+    <string name="surface_finished_body">You crossed the Finish Line.</string>
+    <string name="surface_eliminated">ELIMINATED</string>
+    <string name="surface_eliminated_body">The chase camera left you behind. You can no longer win this race.</string>
+    <string name="surface_race_over">RACE OVER</string>
+    <string name="surface_winner">%1$s won.</string>
+    <string name="surface_no_winner">Nobody crossed the Finish Line.</string>
+    <string name="surface_next_in_moment">Next Game Session in a moment</string>
+    <string name="surface_join_next">Join next Game Session</string>
+
+    <string name="boost">BOOST</string>
+    <string name="boost_count">BOOST ×%1$d</string>
+
+    <!-- Banners -->
+    <string name="banner_finding_code">Finding the Game Code</string>
+    <string name="banner_joining">Joining %1$s</string>
+    <string name="banner_waiting_next">Waiting for the next Game Session</string>
+    <string name="banner_reconnecting">Connection lost. Reconnecting…</string>
+    <string name="banner_awaiting_permission">Waiting for local network access…</string>
+
+    <!-- Problems -->
+    <string name="problem_name_title">Add your Player name</string>
+    <string name="problem_name_detail">The name is what the room sees on the Spectator display.</string>
+    <string name="problem_host_title">Add the backend host</string>
+    <string name="problem_host_detail">Ask whoever started the game for the address of the machine running it.</string>
+    <string name="problem_unreachable_title">Can\'t reach %1$s</string>
+    <string name="problem_unreachable_detail">Check the address, and that the game is running on this network.</string>
+    <string name="problem_permission_title">Local network access is off</string>
+    <string name="problem_permission_detail">Allow Nearby devices for Crowd Lunch so it can reach the game on this network.</string>
+    <string name="problem_full_title">This Game Session is full</string>
+    <string name="problem_full_detail">Every lane is taken. You\'ll get the next one.</string>
+    <string name="problem_in_progress_title">The race is running without you</string>
+    <string name="problem_in_progress_detail">You can join the next Game Session.</string>
+    <string name="problem_expired_title">The Game Code changed</string>
+    <string name="problem_expired_detail">A new Game Session started. Pick up the new code and try again.</string>
+    <string name="problem_refused_title">The game refused the join</string>
+    <string name="problem_refused_detail">%1$s</string>
+    <string name="problem_retry">Try again</string>
+    <string name="problem_settings">Open settings</string>
+</resources>

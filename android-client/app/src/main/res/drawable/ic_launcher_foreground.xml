@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A green hill: the ground the race runs on. -->
+    <path
+        android:fillColor="#4F9A5C"
+        android:pathData="M0,72 Q27,58 54,62 Q81,66 108,72 L108,108 L0,108 Z" />
+    <!-- The road the racers follow. -->
+    <path
+        android:fillColor="#5A5A5A"
+        android:pathData="M0,78 L108,78 L108,90 L0,90 Z" />
+    <!-- Road markings. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,83 h16 v2 h-16 z M44,83 h16 v2 h-16 z M76,83 h16 v2 h-16 z" />
+    <!-- The Player, mid-jump: the one thing the app is about. -->
+    <path
+        android:fillColor="#00FF88"
+        android:pathData="M38,32 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0 z" />
+    <!-- Shadow on the ground, shrinking as the racer rises. -->
+    <path
+        android:fillColor="#000000"
+        android:fillAlpha="0.2"
+        android:pathData="M38,82 a12,4 0 1,0 24,0 a12,4 0 1,0 -24,0 z" />
+</vector>
