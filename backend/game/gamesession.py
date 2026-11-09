@@ -210,6 +210,19 @@ class GameSession:
     def start_game_loop(self):
         if self._tick_task is None or self._tick_task.done():
             self._tick_task = asyncio.create_task(self._game_loop())
+            self._tick_task.add_done_callback(self._tick_ended)
+
+    def _tick_ended(self, task: asyncio.Task):
+        # A crashed tick would otherwise leave the session PLAYING (and the
+        # clients frozen) until the time limit; end the race instead.
+        if task.cancelled() or task.exception() is None:
+            return
+        import logging
+
+        logging.getLogger("race.session").error(
+            "game loop failed", exc_info=task.exception()
+        )
+        asyncio.create_task(self.end_game())
 
     async def _game_loop(self):
         """Fixed-timestep simulation; snapshots go out on an exact tick multiple."""
@@ -242,20 +255,21 @@ class GameSession:
                 await self.broadcast(
                     messages.player_eliminated(player.participant_id, player.name)
                 )
-            if self._winner is not None:
-                # Keep simulating so the winner can land past the finish line.
-                pass
             if dropped:
                 standing = [p for p in self._players if not p.eliminated and not p.finished]
                 if len(standing) == 1:
-                    # Everyone else fell out of frame: the last one standing wins.
-                    last = standing[0]
+                    # Everyone else fell out of frame: the last one standing wins
+                    # the race right here -- there is nobody left to race.
+                    survivor = standing[0]
                     if self._winner is None:
                         self._winner = {
-                            "id": last.participant_id,
-                            "name": last.name,
-                            "color": last.color,
+                            "id": survivor.participant_id,
+                            "name": survivor.name,
+                            "color": survivor.color,
                         }
+                    if not self._finishing:
+                        self._finishing = True
+                        asyncio.create_task(self._finish_race())
 
             if ticks % snapshot_every == 0:
                 snapshots_sent += 1
