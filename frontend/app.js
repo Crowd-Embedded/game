@@ -8,9 +8,11 @@ const INTERP_DELAY_MS = 100;
 // Chase-camera projection. All of this is world pixels; project() turns them
 // into screen pixels.
 const DEFAULT_CAMERA_DISTANCE = 100; // fallback until catch_up_distance arrives
-const HORIZON_FRACTION = 0.46; // where the ground meets the sky
-const NEAR_DEPTH = 24; // closest depth still on screen, at the bottom edge
-const DRAW_DISTANCE = 780; // depth at which the haze swallows the road
+const CAMERA_HEIGHT = 18; // how high the lens rides above the road
+const CAMERA_PULLBACK = 46; // display-only extra trail behind the kill line
+const HORIZON_FRACTION = 0.34; // where the ground meets the sky
+const NEAR_DEPTH = 42; // closest depth still on screen, just past the bottom edge
+const DRAW_DISTANCE = 1150; // depth at which the haze swallows the road
 const ROAD_HALF_WIDTH = 56;
 const LANE_SPAN = 10; // world px between lane centres
 const PLAYER_RADIUS = 2.1; // world px
@@ -18,8 +20,8 @@ const DASH_SPAN = 44;
 const DASH_LENGTH = 20;
 const POST_SPAN = 72;
 const GROUND_BAND = 46;
-const GATE_FADE_FROM = 75; // the gate's posts dissolve below this depth
-const GATE_FADE_SPAN = 55;
+const GATE_FADE_FROM = 110; // the gate's posts dissolve below this depth
+const GATE_FADE_SPAN = 70;
 const ENDED_DISTANCE = 70; // camera closes in on the winner so they frame low
 const CAMERA_EASE_MS = 160;
 
@@ -61,6 +63,7 @@ const prevBoosting = new Map();
 const landingUntil = new Map();
 let currentCode = null;
 let fpsSamples = [];
+let cameraReady = false;
 const debug = new URLSearchParams(location.search).has('debug');
 
 /* ---------------- connection ---------------- */
@@ -316,19 +319,18 @@ function horizon() {
   return VIEW.h * HORIZON_FRACTION;
 }
 
-// Chase-camera projection: a world x and a lateral offset become a screen
-// point plus the scale that keeps a sprite honest at that depth. Depths
-// nearer than NEAR_DEPTH are clamped to it, so a racer who is still alive
-// (within CAMERA_DISTANCE of the leader) can never fall off the bottom of
-// the screen — they just grow and sit on the bottom edge.
+// Pinhole chase camera riding CAMERA_HEIGHT above the road: ground at depth d
+// sits (CAMERA_HEIGHT * focal / d) below the horizon, and a sprite at that
+// depth is scaled by (focal / d). One height therefore sets both how flat the
+// road reads and how fast sprites shrink with distance. Depths nearer than
+// NEAR_DEPTH are clamped to it, so nothing ever draws past the bottom edge.
 function project(worldX, lateral) {
   const trueDepth = worldX - camera.x;
   const depth = Math.max(NEAR_DEPTH, trueDepth);
   const scale = (focal * camera.lens) / depth;
-  const rise = (NEAR_DEPTH * camera.lens) / depth;
   return {
     x: VIEW.w / 2 + lateral * scale,
-    y: horizon() + (VIEW.h - horizon()) * rise,
+    y: horizon() + (CAMERA_HEIGHT * focal * camera.lens) / depth,
     scale,
     depth,
     trueDepth,
@@ -528,7 +530,7 @@ function drawMarkings(count) {
     for (const side of [-1, 1]) {
       const base = project(x, side * (ROAD_HALF_WIDTH + 5));
       const alpha = depthFade(base.depth);
-      if (base.depth < NEAR_DEPTH * 0.9 || base.depth > 420 || alpha <= 0.02) continue;
+      if (base.depth < NEAR_DEPTH * 0.9 || base.depth > 560 || alpha <= 0.02) continue;
       const height = Math.max(2, 10 * base.scale);
       const width = Math.max(1, 1.8 * base.scale);
       worldCtx.fillStyle = `rgba(244, 246, 248, ${alpha * 0.9})`;
@@ -570,7 +572,7 @@ function drawCheckeredBand(x0, x1, columns, rows, alpha) {
 function drawStartLine() {
   const depth = 0 - camera.x;
   // It slides under the lens as the pack leaves, so fade it out on the way past.
-  const alpha = 0.9 * Math.max(0, Math.min(1, (depth - 60) / 100));
+  const alpha = 0.9 * Math.max(0, Math.min(1, (depth - 48) / 110));
   drawCheckeredBand(0, 11, 12, 3, alpha);
 }
 
@@ -650,14 +652,17 @@ function drawFinishBursts() {
   finishBursts.forEach((burst) => {
     const at = project(burst.x, burst.lateral);
     if (at.depth < NEAR_DEPTH * 0.6) return;
+    // A winner crossing the line is right in front of the lens, where a burst
+    // scaled honestly would swallow the whole shot. Cap it.
+    const scale = Math.min(at.scale, VIEW.h / 220);
     const t = 1 - burst.life / burst.maxLife;
     const ease = 1 - Math.pow(1 - t, 3);
-    const radius = (6 + ease * 90) * at.scale;
+    const radius = (6 + ease * 90) * scale;
     // Expanding ring on the road.
     worldCtx.beginPath();
     worldCtx.ellipse(at.x, at.y, radius, radius * 0.32, 0, 0, Math.PI * 2);
     worldCtx.strokeStyle = `rgba(255, 255, 255, ${(1 - t) * 0.85})`;
-    worldCtx.lineWidth = Math.max(2, 3 * at.scale * (1 - t * 0.6));
+    worldCtx.lineWidth = Math.max(2, 3 * scale * (1 - t * 0.6));
     worldCtx.stroke();
     // Inner flash.
     worldCtx.beginPath();
@@ -668,10 +673,10 @@ function drawFinishBursts() {
     const count = 12;
     for (let i = 0; i < count; i += 1) {
       const angle = (i / count) * Math.PI * 2 + t * 0.6;
-      const dist = (10 + t * 60) * at.scale;
+      const dist = (10 + t * 60) * scale;
       const sx = at.x + Math.cos(angle) * dist;
-      const sy = at.y + Math.sin(angle) * dist * 0.32 - t * 6 * at.scale;
-      const r = Math.max(1, (2.2 - t * 1.6) * at.scale);
+      const sy = at.y + Math.sin(angle) * dist * 0.32 - t * 6 * scale;
+      const r = Math.max(1, (2.2 - t * 1.6) * scale);
       worldCtx.beginPath();
       worldCtx.arc(sx, sy, r, 0, Math.PI * 2);
       worldCtx.fillStyle = `rgba(255, 220, 120, ${(1 - t) * 0.9})`;
@@ -890,6 +895,7 @@ function drawRacer(player, index, count, now, delta) {
     worldCtx.fillStyle = 'rgba(0, 0, 0, 0.85)';
     worldCtx.fillText('BOOST', at.x, at.y + bob - air);
     worldCtx.textBaseline = 'alphabetic';
+    worldCtx.textAlign = 'left';
   }
 
   if (player.finished) {
@@ -989,10 +995,19 @@ function draw(world, now, dt) {
   const ended = currentState === 'ended' && players.length > 0;
 
   // The camera rides CAMERA_DISTANCE behind the leader, or parks behind the
-  // start line while there is nobody to follow.
+  // start line while there is nobody to follow. It trails CAMERA_PULLBACK
+  // further than the kill line so the last racer still in the race sits inside
+  // the frame instead of pinned to its bottom edge.
   const wanted = (world && world.catch_up_distance) || DEFAULT_CAMERA_DISTANCE;
-  const targetDistance = ended ? Math.min(wanted, ENDED_DISTANCE) : wanted;
-  camera.distance += (targetDistance - camera.distance) * Math.min(1, dt / CAMERA_EASE_MS);
+  const targetDistance = ended ? Math.min(wanted, ENDED_DISTANCE) : wanted + CAMERA_PULLBACK;
+  // The first frame snaps into place; after that the lens eases, so a winning
+  // racer closing on the finish does not yank the camera.
+  if (cameraReady) {
+    camera.distance += (targetDistance - camera.distance) * Math.min(1, dt / CAMERA_EASE_MS);
+  } else if (world && world.players && world.players.length) {
+    camera.distance = targetDistance;
+    cameraReady = true;
+  }
   camera.x = (players.length ? travelled : 0) - camera.distance;
 
   players.forEach((player) => {
@@ -1075,6 +1090,34 @@ function draw(world, now, dt) {
         drawSpeedLines(leader, leaderIndex, players.length, speedFactor);
       }
     }
+  }
+
+  if (debug) {
+    const live = players.filter((p) => !p.eliminated);
+    const lead = live.reduce((best, p) => (!best || (p.x || 0) > (best.x || 0) ? p : best), null);
+    const tail = live.reduce((worst, p) => (!worst || (p.x || 0) < (worst.x || 0) ? p : worst), null);
+    const spread = lead && tail ? (lead.x || 0) - (tail.x || 0) : 0;
+    worldCtx.font = '600 16px monospace';
+    worldCtx.textAlign = 'left';
+    worldCtx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+    worldCtx.fillRect(8, 8, 500, 104);
+    worldCtx.fillStyle = '#00ff88';
+    worldCtx.fillText(`view ${VIEW.w.toFixed(0)}x${VIEW.h.toFixed(0)} focal ${focal.toFixed(0)}`, 16, 30);
+    worldCtx.fillText(
+      `camera.dist ${camera.distance.toFixed(1)} target ${targetDistance.toFixed(0)} dt ${dt.toFixed(1)}`,
+      16,
+      50
+    );
+    worldCtx.fillText(
+      `lead x ${lead ? (lead.x || 0).toFixed(0) : '-'} tail x ${tail ? (tail.x || 0).toFixed(0) : '-'} spread ${spread.toFixed(0)}`,
+      16,
+      70
+    );
+    worldCtx.fillText(
+      `near-edge depth ${((CAMERA_HEIGHT * focal * camera.lens) / (VIEW.h - horizon())).toFixed(0)} pullback ${CAMERA_PULLBACK}`,
+      16,
+      90
+    );
   }
 }
 
