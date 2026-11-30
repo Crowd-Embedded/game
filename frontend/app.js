@@ -990,7 +990,7 @@ function draw(world, now, dt) {
   worldCtx.clearRect(0, 0, VIEW.w, VIEW.h);
 
   const players = (world && world.players) || [];
-  const finishX = (world && world.finish_x) || 2000;
+  const finishX = world && world.finish_x;
   const travelled = players.reduce((max, p) => Math.max(max, p.x || 0), 0);
   const ended = currentState === 'ended' && players.length > 0;
 
@@ -1062,7 +1062,7 @@ function draw(world, now, dt) {
   drawPowerups();
   drawFinishBursts();
   drawStartLine();
-  drawFinish(finishX);
+  if (finishX) drawFinish(finishX);
   drawHaze();
 
   // Far lanes first, so the nearest racer always wins an overlap.
@@ -1223,13 +1223,10 @@ async function connect() {
           setPlayerCount(msg.player_count, msg.max_players || 6);
           if (Array.isArray(msg.players)) {
             updateLegend(msg.players);
-            // Show joined players on the road right away, even before the race starts.
-            const pseudo = {
-              players: msg.players,
-              track_length: 2000,
-              finish_x: 2000,
-              catch_up_distance: 100,
-            };
+            // Show joined players on the road right away, even before the race
+            // starts. Track geometry is left out: the Finish gate and the camera
+            // wait for the first real world message rather than a second copy.
+            const pseudo = { players: msg.players };
             latestWorld = pseudo;
             snapshots.length = 0;
             snapshots.push({ t: performance.now(), data: pseudo });

@@ -4,6 +4,7 @@
 
 - Run server: `python3 -m http.server 3000`
 - Open: `http://localhost:3000`
+- Check the script: `node --check app.js`, or `../scripts/check.sh` for the whole repo
 
 ## Conventions
 
@@ -23,6 +24,6 @@
 - The Finish gate is a real world object drawn at `finish_x`: it fades in as it enters `DRAW_DISTANCE` and grows as the pack closes. There is no reveal trigger, no gate glide-in, and the scenery never freezes
 - Racers keep their array-index lane, spread across `LANE_SPAN`, and the first-place racer carries a crown; identity lives in the legend chips only — no name tags on the canvas, and an eliminated chip dims and reads "out"
 - A jumping racer is lifted by `y * at.scale`, so the arc grows with the sprite; the shadow stays on the road and shrinks as the racer rises
-- `catch_up_distance` arrives in every `world` message and drives the camera, so the display never invents its own idea of where the kill line is; `CAMERA_PULLBACK` is purely how much extra road the viewer sees behind that line
+- Track geometry — `track_length`, `finish_x`, `catch_up_distance` — arrives in every `world` message: the display draws the Finish gate and places the camera from it and keeps no copy of its own. Before the first `world` there is no gate and the camera parks at `DEFAULT_CAMERA_DISTANCE`; `CAMERA_PULLBACK` is purely how much extra road the viewer sees behind the kill line
 - `world` messages arrive at 30 Hz; the render loop interpolates between the last two snapshots about 100 ms behind the newest one
 - Add `?debug=1` to log received message types and the frame rate to the console, and to draw the camera state (distance, target, frame time) over the canvas
