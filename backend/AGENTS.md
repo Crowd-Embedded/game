@@ -3,8 +3,8 @@
 ## Commands
 
 - Run server: `uvicorn main:app --reload --host 0.0.0.0 --port 8000`
-- Lint: `ruff check .`
-- Format: `ruff format .`
+- Check everything: `../scripts/check.sh` (lint, format, tests, app.js syntax)
+- Run the tests alone: `pytest` from the repo root
 
 ## Conventions
 
@@ -16,19 +16,19 @@
 - POST /api/v1/spectator/join returns spectator_id
 - GET /api/v1/debug/state returns the live session (state, players, positions) — dev only
 - WS /api/v1/player/ws/{client_id} receives JSON events: countdown_started, game_started, world, player_eliminated, game_ended
-- WS /api/v1/player/ws/{client_id} accepts `{"type": "action", "action": "jump"}` during play
+- WS /api/v1/player/ws/{client_id} accepts `{"type": "action", "action": "jump"}` and `{"type": "action", "action": "boost"}` during play
 - WS /api/v1/spectator/ws/{spectator_id} receives state, countdown_started, game_started, world, game_ended, player_joined
 - One spectator socket survives session rotation: it is re-attached to the new session automatically
 
 ## Simulation
 
-- The server is authoritative: every racer runs forward on its own at `PLAYER_SPEED`, the only input is `jump` (`game/actions.py`)
-- Jumping is vertical only for now: `JUMP_VELOCITY` up, `JUMP_GRAVITY` down, no stacking mid-air. Jumping alone grants no speed boost (reserved for a future powerup); it only clears crates
+- The server is authoritative: every racer runs forward on its own at `PLAYER_SPEED`; the only input is a jump or a held boost charge (`game/actions.py`)
+- Jumping is vertical only: `JUMP_VELOCITY` up, `JUMP_GRAVITY` down, no stacking mid-air. It clears crates and adds no speed of its own
+- Crates slow a grounded racer (`OBSTACLE_SLOW_FACTOR` for `OBSTACLE_SLOW_SECONDS`); a boost powerup multiplies speed for `POWERUP_BOOST_DURATION`. Placement density is per 1000 px of Track and scales with `FINISH_X`, so a longer Track stays populated from start to Finish Line
 - 60 Hz fixed timestep (`TICK_RATE`), world snapshots broadcast at 30 Hz (`SNAPSHOT_RATE`, an exact tick multiple)
-- With auto-run nobody spreads out, so the camera kill line is dormant until something can slow a racer down
+- The chase camera is also the kill line: any player more than `CAMERA_DISTANCE` behind the leader is eliminated — frozen, ignored by `apply_action`, flagged `eliminated` in `players_state()`, and announced with `player_eliminated`. Crates and boosts spread the pack, so the line is live in every race
 - A race ends when the winning Player has landed past `FINISH_X` (+40 px), when only one un-eliminated player remains (that survivor wins immediately, with no victory lap), or at `GAME_DURATION_SECONDS`. Crossing the line only marks a Player `finished`; jumping is then ignored even if a client sends it
-- The chase camera is also the kill line (dormant under auto-run): any player more than `CAMERA_DISTANCE` behind the leader is eliminated — frozen, ignored by `apply_action`, flagged `eliminated` in `players_state()`, and announced with `player_eliminated`
-- `world` carries `catch_up_distance` so the spectator display never keeps a second copy of that constant
+- `world` carries `track_length`, `finish_x` and `catch_up_distance`, so every client draws the Finish gate and places the camera from the same geometry the server simulates
 - Winning is decided on the server; `game_ended` carries `{id, name, color}` for the winner
 
 ## Layout
@@ -38,3 +38,4 @@
 - `game/states.py` — WAITING / COUNTDOWN / PLAYING behaviour
 - `game/gamemanager.py` — session rotation and the result window
 - `api/` — HTTP join endpoints and the player/spectator WebSockets
+- `tests/` — pytest invariants: race fits the time limit, placement spans the Track, `world` carries the geometry

@@ -35,9 +35,11 @@ that is eliminated (`player_eliminated`, plus an `eliminated` flag in every `wor
 snapshot). A race ends at the Finish Line, when a single Player is left, or at the time
 limit.
 
-## Lint & Format
+## Checks
 
 ```bash
-ruff check .
-ruff format .
+../scripts/check.sh
 ```
+
+Runs `ruff check`, `ruff format --check`, `pytest` and the frontend syntax check — the
+same gate CI runs.

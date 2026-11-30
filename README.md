@@ -44,6 +44,15 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -r requirement
 python main.py
 ```
 
+## Checks
+
+```bash
+./scripts/check.sh   # ruff, format, pytest, app.js syntax — the same gate CI runs
+```
+
+Toolchain versions are pinned in `requirements-dev.txt`. On NixOS, or anywhere `python3`
+and `node` are not on `PATH`, run `nix develop` first.
+
 ## How it works
 
 A Game Session cycles through WAITING → COUNTDOWN → PLAYING → ENDED. Players join with a 4-letter Game Code fetched via HTTP and race left-to-right along a Track; anyone more than the camera distance behind the leader is eliminated. A race ends when a Player reaches the Finish Line, when only one Player is left, or at the time limit. The winner is shown for a few seconds, then a new code is generated for the next session. Spectators keep one socket and follow the rotation, so the display never has to reconnect.

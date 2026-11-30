@@ -3,8 +3,7 @@
 ## Commands
 
 - Run: `python main.py`
-- Lint: `ruff check .`
-- Format: `ruff format .`
+- Check: `../scripts/check.sh`
 
 ## Conventions
 
