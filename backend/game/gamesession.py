@@ -57,7 +57,11 @@ class GameSession:
     def prepare_obstacles(self) -> None:
         import random
 
-        count = 4
+        # Placement is expressed per 1000 px of Track and scaled to its length,
+        # so a longer Track keeps the same rhythm of crates and powerups instead
+        # of leaving its far half empty.
+        scale = FINISH_X / 1000
+        count = round(4 * scale)
         lanes = max(1, self.player_count)
         self._obstacles = []
         for _ in range(lanes):
@@ -65,15 +69,21 @@ class GameSession:
             attempts = 0
             while len(positions) < count and attempts < 400:
                 attempts += 1
-                x = random.randint(100, 900)
+                x = random.randint(100, FINISH_X - 100)
                 if all(abs(x - p) >= 60 for p in positions):
                     positions.add(x)
             self._obstacles.append(sorted(positions))
 
-        # One boost powerup per lane on the first half of the track.
+        # One boost powerup per lane on each half of the track.
+        halfway = FINISH_X // 2
         self._powerups = []
         for _ in range(lanes):
-            self._powerups.append([{"type": "boost", "x": random.randint(120, 480)}])
+            self._powerups.append(
+                [
+                    {"type": "boost", "x": random.randint(120, halfway - 20)},
+                    {"type": "boost", "x": random.randint(halfway + 20, FINISH_X - 20)},
+                ]
+            )
 
     @property
     def obstacles(self) -> list[list[int]]:

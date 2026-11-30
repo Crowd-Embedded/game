@@ -990,7 +990,7 @@ function draw(world, now, dt) {
   worldCtx.clearRect(0, 0, VIEW.w, VIEW.h);
 
   const players = (world && world.players) || [];
-  const finishX = (world && world.finish_x) || 1000;
+  const finishX = (world && world.finish_x) || 2000;
   const travelled = players.reduce((max, p) => Math.max(max, p.x || 0), 0);
   const ended = currentState === 'ended' && players.length > 0;
 
@@ -1226,8 +1226,8 @@ async function connect() {
             // Show joined players on the road right away, even before the race starts.
             const pseudo = {
               players: msg.players,
-              track_length: 1000,
-              finish_x: 1000,
+              track_length: 2000,
+              finish_x: 2000,
               catch_up_distance: 100,
             };
             latestWorld = pseudo;
