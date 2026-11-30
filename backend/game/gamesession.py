@@ -20,9 +20,9 @@ from game.config import (
     POWERUP_BOOST_DURATION,
     POWERUP_BOOST_FACTOR,
     SNAPSHOT_RATE,
-    TICK_RATE,
     START_X,
     TICK_INTERVAL,
+    TICK_RATE,
     generate_name,
 )
 from game.gamestate import GameState
@@ -266,7 +266,9 @@ class GameSession:
                     messages.player_eliminated(player.participant_id, player.name)
                 )
             if dropped:
-                standing = [p for p in self._players if not p.eliminated and not p.finished]
+                standing = [
+                    p for p in self._players if not p.eliminated and not p.finished
+                ]
                 if len(standing) == 1:
                     # Everyone else fell out of frame: the last one standing wins
                     # the race right here -- there is nobody left to race.
@@ -284,7 +286,11 @@ class GameSession:
             if ticks % snapshot_every == 0:
                 snapshots_sent += 1
                 send_started = self._clock()
-                await self.broadcast(messages.world(self.players_state(), self._obstacles, self._powerups))
+                await self.broadcast(
+                    messages.world(
+                        self.players_state(), self._obstacles, self._powerups
+                    )
+                )
                 send_time += self._clock() - send_started
 
             iter_time += self._clock() - now
@@ -381,9 +387,7 @@ class GameSession:
                     if grounded:
                         player.slow_timer = OBSTACLE_SLOW_SECONDS
             # Powerup pickup: crossing a powerup in this lane grants a charge.
-            lane_powerups = (
-                self._powerups[lane] if lane < len(self._powerups) else []
-            )
+            lane_powerups = self._powerups[lane] if lane < len(self._powerups) else []
             for i, pw in enumerate(lane_powerups):
                 if i in player.hit_powerups:
                     continue
@@ -445,7 +449,9 @@ class GameSession:
 
     async def _finish_race(self):
         """Send the final world frame plus the result, then end the session."""
-        await self.broadcast(messages.world(self.players_state(), self._obstacles, self._powerups))
+        await self.broadcast(
+            messages.world(self.players_state(), self._obstacles, self._powerups)
+        )
         await self.end_game()
 
     async def end_game(self):

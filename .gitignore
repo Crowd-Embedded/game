@@ -5,4 +5,5 @@ __pycache__/
 
 # Local agent tooling (skills are fetched per-machine)
 .agents/
+.opencode/
 skills-lock.json

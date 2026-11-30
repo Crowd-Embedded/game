@@ -1,8 +1,8 @@
-from contextlib import suppress
 import asyncio
 import logging
 import os
 import time
+from contextlib import suppress
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -45,7 +45,9 @@ class Participant:
         if os.environ.get("RACE_DEBUG") == "1":
             elapsed = time.monotonic() - started
             if elapsed > 0.05:
-                log.warning("slow send %.0fms to %s", elapsed * 1000, self.participant_id)
+                log.warning(
+                    "slow send %.0fms to %s", elapsed * 1000, self.participant_id
+                )
 
     async def close(self):
         if not self.websocket:

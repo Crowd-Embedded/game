@@ -1,0 +1,6 @@
+# Tooling for `scripts/check.sh` and CI. Pinned so lint and format verdicts do
+# not move under the repo; bump here and in .pre-commit-config.yaml together.
+-r backend/requirements.txt
+ruff==0.17.4
+pytest>=8.0
+pre-commit>=4.0

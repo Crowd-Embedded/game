@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -10,7 +11,9 @@ if TYPE_CHECKING:
     from game.gamesession import GameSession
 
 
-def player_joined(player_count: int, players: list[dict] | None = None, max_players: int | None = None) -> dict:
+def player_joined(
+    player_count: int, players: list[dict] | None = None, max_players: int | None = None
+) -> dict:
     msg = {"type": "player_joined", "player_count": player_count}
     if players is not None:
         msg["players"] = players
@@ -23,7 +26,11 @@ def countdown_started(time_remaining: int) -> dict:
     return {"type": "countdown_started", "time_remaining": time_remaining}
 
 
-def game_started(time_remaining: int | None = None, obstacles: list[list[int]] | None = None, powerups: list[list[dict]] | None = None) -> dict:
+def game_started(
+    time_remaining: int | None = None,
+    obstacles: list[list[int]] | None = None,
+    powerups: list[list[dict]] | None = None,
+) -> dict:
     msg = {"type": "game_started"}
     if time_remaining is not None:
         msg["time_remaining"] = time_remaining
@@ -45,10 +52,11 @@ def game_ended(winner: dict | None = None) -> dict:
     return msg
 
 
-import time
-
-
-def world(players: list[dict], obstacles: list[list[int]] | None = None, powerups: list[list[dict]] | None = None) -> dict:
+def world(
+    players: list[dict],
+    obstacles: list[list[int]] | None = None,
+    powerups: list[list[dict]] | None = None,
+) -> dict:
     msg = {
         "type": "world",
         "track_length": TRACK_LENGTH,
@@ -107,10 +115,26 @@ def player_init(snapshot: SessionSnapshot) -> list[dict]:
     if snapshot.state == GameState.PLAYING:
         msgs = []
         if snapshot.game_time_remaining is not None:
-            msgs.append(game_started(snapshot.game_time_remaining, list(snapshot.obstacles), list(snapshot.powerups)))
+            msgs.append(
+                game_started(
+                    snapshot.game_time_remaining,
+                    list(snapshot.obstacles),
+                    list(snapshot.powerups),
+                )
+            )
         else:
-            msgs.append(game_started(obstacles=list(snapshot.obstacles), powerups=list(snapshot.powerups)))
-        msgs.append(world(list(snapshot.players), list(snapshot.obstacles), list(snapshot.powerups)))
+            msgs.append(
+                game_started(
+                    obstacles=list(snapshot.obstacles), powerups=list(snapshot.powerups)
+                )
+            )
+        msgs.append(
+            world(
+                list(snapshot.players),
+                list(snapshot.obstacles),
+                list(snapshot.powerups),
+            )
+        )
         return msgs
     return []
 
@@ -121,13 +145,35 @@ def spectator_init(snapshot: SessionSnapshot) -> list[dict]:
         messages.append(countdown_started(snapshot.countdown_remaining))
     if snapshot.state == GameState.PLAYING:
         if snapshot.game_time_remaining is not None:
-            messages.append(game_started(snapshot.game_time_remaining, list(snapshot.obstacles), list(snapshot.powerups)))
+            messages.append(
+                game_started(
+                    snapshot.game_time_remaining,
+                    list(snapshot.obstacles),
+                    list(snapshot.powerups),
+                )
+            )
         else:
-            messages.append(game_started(obstacles=list(snapshot.obstacles), powerups=list(snapshot.powerups)))
-        messages.append(world(list(snapshot.players), list(snapshot.obstacles), list(snapshot.powerups)))
+            messages.append(
+                game_started(
+                    obstacles=list(snapshot.obstacles), powerups=list(snapshot.powerups)
+                )
+            )
+        messages.append(
+            world(
+                list(snapshot.players),
+                list(snapshot.obstacles),
+                list(snapshot.powerups),
+            )
+        )
     if snapshot.state == GameState.ENDED:
         # A spectator arriving during the result window should still see the finish.
         if snapshot.players:
-            messages.append(world(list(snapshot.players), list(snapshot.obstacles), list(snapshot.powerups)))
+            messages.append(
+                world(
+                    list(snapshot.players),
+                    list(snapshot.obstacles),
+                    list(snapshot.powerups),
+                )
+            )
         messages.append(game_ended(snapshot.winner))
     return messages

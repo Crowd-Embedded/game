@@ -1,0 +1,9 @@
+# Fast local gate: `pre-commit install` then lint and format run on every
+# commit. The full gate (tests included) is `scripts/check.sh`, which CI runs.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format

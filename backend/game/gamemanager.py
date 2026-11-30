@@ -5,8 +5,8 @@ import time
 from collections.abc import Callable
 
 from game.config import RESULT_SECONDS
-from game.gamestate import GameState
 from game.gamesession import GameSession
+from game.gamestate import GameState
 from game.states import StateBehavior
 
 
