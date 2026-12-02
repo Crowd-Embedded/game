@@ -2,7 +2,7 @@
 
 ## Repository structure
 
-Monorepo with three components: `backend/`, `frontend/`, `client/`. Each has its own `AGENTS.md` and `README.md` with component-specific commands and conventions.
+Monorepo with four components: `backend/`, `frontend/`, `client/`, and `android-client/`. Each has its own `AGENTS.md` and `README.md` with component-specific commands and conventions.
 
 ## Checks
 
@@ -12,6 +12,10 @@ script; `pre-commit install` wires the lint half into commits.
 
 The toolchain is pinned in `requirements-dev.txt`. On NixOS, or anywhere `python3` and
 `node` are not on `PATH`, `nix develop` provides them.
+
+Some developers work on NixOS, where language runtimes are often not on `PATH` at all.
+On a NixOS system it is always fine to reach for `nix-shell` (or `nix develop`) to get
+the tools a command needs; do not assume `python3`, `node` or `java` exist globally.
 
 ## Setup
 
@@ -32,6 +36,12 @@ Alternatively, backend + frontend can be started with Docker:
 
 ```bash
 docker compose up --build
+```
+
+The Android client builds from its own Nix dev shell:
+
+```bash
+cd android-client && nix develop -c ./gradlew assembleDebug
 ```
 
 ## Domain language

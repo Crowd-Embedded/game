@@ -1,0 +1,40 @@
+# AGENTS.md
+
+## Commands
+
+- Build: `nix develop -c ./gradlew assembleDebug`
+- Install on a device: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+- The dev shell provides JDK 21, Gradle 9 and Android SDK 37, and sets
+  `JAVA_HOME`/`ANDROID_HOME`; do not install those globally.
+- The emulator and Android Studio are deliberately not in the dev shell.
+
+## Conventions
+
+- Kotlin + Jetpack Compose (Material 3); one screen with landing and controller
+  modes, no navigation library.
+- `PlayerViewModel` owns the HTTP join and the WebSocket; the UI reads one
+  `StateFlow<PlayerUiState>` and sends intents back.
+- Join flow: `GET /api/v1/code`, `POST /api/v1/player/join` with
+  `{code, name[, client_id]}`, then `WS /api/v1/player/ws/{client_id}`.
+- One WebSocket spans as many Game Sessions as the Player races. `game_ended`
+  shows the result and the next-race prompt; autojoin answers `play_again`, and
+  with autojoin off the Race again button does. `next_race_ready` updates the
+  count, and `left` means the seat was released.
+- A dropped socket retries the join with the same `client_id`, so the name and
+  colour come back. A fresh join (no client_id) may take a different colour.
+- Every socket attach starts with `state`, which carries the current Game Code,
+  Game State and Player count — including after a rotation.
+- The backend host comes from the landing field; port 8000 is assumed. There is
+  no compiled-in URL.
+
+## Layout
+
+- `app/src/main/java/com/crowdlunch/client/PlayerViewModel.kt` — join, HTTP,
+  WebSocket, session loop, UI state
+- `app/src/main/java/com/crowdlunch/client/ui/PlayerScreen.kt` — landing and
+  controller screens
+- `app/src/main/java/com/crowdlunch/client/ui/Components.kt` — shared UI
+  primitives
+- `app/src/main/java/com/crowdlunch/client/ui/theme/` — arcade theme
+- `app/src/main/res/values/strings.xml` — user-facing copy
+- `PRODUCT.md` and `DESIGN.md` — product truth and the visual system

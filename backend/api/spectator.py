@@ -20,9 +20,12 @@ async def spectator_join(manager: GameManager = Depends(get_manager)):
     return {"spectator_id": str(uuid.uuid4())}
 
 
-async def _send_init(websocket: WebSocket, session: GameSession, spectator_id: str):
+async def _send_init(
+    websocket: WebSocket, session: GameSession, spectator_id: str, ready_count: int = 0
+):
     session.attach_spectator(spectator_id, websocket)
-    for message in spectator_init(SessionSnapshot.of(session)):
+    snapshot = SessionSnapshot.of(session, ready_count)
+    for message in spectator_init(snapshot):
         await websocket.send_json(message)
 
 
@@ -59,7 +62,9 @@ async def spectator_endpoint(
                     session.detach_spectator(spectator_id)
                 session = current
                 if not disconnected.is_set():
-                    await _send_init(websocket, session, spectator_id)
+                    await _send_init(
+                        websocket, session, spectator_id, manager.ready_count(session)
+                    )
 
             rotation = asyncio.create_task(manager.wait_for_rotation())
             closed = asyncio.create_task(disconnected.wait())

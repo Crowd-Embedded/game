@@ -12,12 +12,17 @@
 - All Python deps in `requirements.txt`
 - Setup: `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`
 - Game codes are 4 uppercase letters
-- POST /api/v1/player/join accepts `{"code": "..."}` plus an optional `"name"`; a random name is generated when it is absent and returned with the `client_id`
+- POST /api/v1/player/join accepts `{"code": "..."}` plus an optional `"name"`; a random name is generated when it is absent. It returns `client_id`, `name` and `color`
+- POST /api/v1/player/join also accepts an optional `"client_id"`: a still-open seat is resumed with the same name and colour (used by a reconnecting client)
+- Colours come from the Player Seat, not from position in the session, so a Player who races again keeps the same colour
 - POST /api/v1/spectator/join returns spectator_id
-- GET /api/v1/debug/state returns the live session (state, players, positions) — dev only
-- WS /api/v1/player/ws/{client_id} receives JSON events: countdown_started, game_started, world, player_eliminated, game_ended
-- WS /api/v1/player/ws/{client_id} accepts `{"type": "action", "action": "jump"}` and `{"type": "action", "action": "boost"}` during play
-- WS /api/v1/spectator/ws/{spectator_id} receives state, countdown_started, game_started, world, game_ended, player_joined
+- GET /api/v1/debug/state returns the live session (state, players, positions, roster) — dev only
+- WS /api/v1/player/ws/{client_id} receives JSON events: state, countdown_started, game_started, world, player_eliminated, game_ended, next_race_ready, left
+- `state` is sent on every socket attach (including after a rotation), carrying the current Game Code, Game State and Player count, so a carried Player never re-joins just to learn the new code
+- WS /api/v1/player/ws/{client_id} accepts `{"type": "action", "action": "jump"}` and `{"type": "action", "action": "boost"}` during play; during the result window it accepts `"play_again"` (opt in to the next race) and `"leave"` (give up the seat)
+- `game_ended` carries `next_race_in` (the opt-in window, in seconds); `next_race_ready` carries `ready_count` / `player_count`
+- One player socket survives session rotation: a Player who sends `play_again` is re-attached to the new session with the same client_id, name and colour. A Player who does not answer before rotation is released and receives `left`
+- WS /api/v1/spectator/ws/{spectator_id} receives state, countdown_started, game_started, world, game_ended, next_race_ready, player_joined
 - One spectator socket survives session rotation: it is re-attached to the new session automatically
 
 ## Simulation
@@ -36,6 +41,7 @@
 - `game/config.py` — tunables (speed, track length, rates, names, colours)
 - `game/gamesession.py` — tick loop, movement, finish detection, broadcast
 - `game/states.py` — WAITING / COUNTDOWN / PLAYING behaviour
-- `game/gamemanager.py` — session rotation and the result window
+- `game/roster.py` — Player Seats (name, colour, next-race opt-in) that outlive a session
+- `game/gamemanager.py` — session rotation, the result window, carrying opted-in seats
 - `api/` — HTTP join endpoints and the player/spectator WebSockets
-- `tests/` — pytest invariants: race fits the time limit, placement spans the Track, `world` carries the geometry
+- `tests/` — pytest invariants: race fits the time limit, placement spans the Track, `world` carries the geometry, seats keep identity across sessions

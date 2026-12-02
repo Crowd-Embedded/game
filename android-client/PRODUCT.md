@@ -25,7 +25,7 @@ The race runs itself: a Player never steers. The phone is a controller whose onl
 - Play happens inside a lunch-break window, often with several phones joining the same session at once.
 - The backend runs on a machine in the same room/LAN; Players reach it by host or IP over plain HTTP and WebSocket, on port 8000 by default.
 - A spectator display (`frontend/`) shows the shared race and the current Game Code to the room.
-- A Game Session rotates: WAITING → COUNTDOWN → PLAYING → ENDED, then a new Game Code is issued and the next session begins.
+- A Game Session rotates: WAITING → COUNTDOWN → PLAYING → ENDED, then a new Game Code is issued and the next session begins. A Player who opts in for the next race keeps their seat, name and colour, and never reconnects.
 - Players fall out when they drift behind the chase camera; an eliminated Player can no longer win.
 - Android 17 (API 37) blocks LAN traffic until the Player grants the Nearby devices / local-network permission.
 
@@ -35,7 +35,8 @@ Confirmed today:
 
 - The Player enters a name and the backend host/IP; the app fetches the current Game Code from `/api/v1/code` and joins through `/api/v1/player/join`.
 - Joining is automatic by default, and the Player can opt out of autojoin. With autojoin off, joining requires an explicit extra action (a join button), reachable from both the first screen and the main screen.
-- After a Game Session ends, the app returns to a state where the Player can join the next session.
+- After a Game Session ends, the app offers the next race on the same seat: autojoin accepts automatically, and with autojoin off the Player taps Race again. A seat that misses the result window is released, and the next join starts fresh.
+- An opted-in Player keeps the same name, colour and WebSocket across the rotation; the result screen counts down to the next race and shows how many Players are ready.
 - During PLAYING, JUMP is the primary action; BOOST is offered only while the Player holds a boost powerup.
 - Actions are sent as `{"type":"action","action":"jump"}` (or `"boost"`) over `/api/v1/player/ws/{client_id}`; the app reads `world` snapshots for its own powerup state.
 - Stop/disconnect returns the Player to the landing state.

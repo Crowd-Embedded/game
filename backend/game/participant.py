@@ -23,8 +23,11 @@ class Participant:
     def attach(self, websocket: WebSocket):
         self.websocket = websocket
 
-    def detach(self):
-        self.websocket = None
+    def detach(self, websocket: WebSocket | None = None):
+        # A reconnect may already have attached a newer socket; only clear the
+        # reference when the socket going away is the one we hold.
+        if websocket is None or self.websocket is websocket:
+            self.websocket = None
 
     async def send(self, message: dict):
         if not self.websocket:
@@ -116,13 +119,21 @@ class ParticipantSet:
         if participant:
             participant.attach(websocket)
 
-    def detach(self, participant_id: str):
+    def detach(self, participant_id: str, websocket: WebSocket | None = None):
         participant = self._participants.get(participant_id)
         if not participant:
             return
-        participant.detach()
+        participant.detach(websocket)
         if not self._role.keep_on_detach:
             del self._participants[participant_id]
+
+    def remove(self, participant_id: str) -> Participant | None:
+        """Drop a participant without closing its socket.
+
+        Leaving a Game Session for the next one has to keep the WebSocket open,
+        so the Game Lifecycle removes the old seat before closing the session.
+        """
+        return self._participants.pop(participant_id, None)
 
     async def send_all(self, message: dict):
         for participant in list(self._participants.values()):
@@ -131,4 +142,7 @@ class ParticipantSet:
     async def close_all(self):
         for participant in list(self._participants.values()):
             await participant.close()
+        self._participants.clear()
+
+    def clear(self):
         self._participants.clear()

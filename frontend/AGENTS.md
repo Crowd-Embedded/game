@@ -26,4 +26,5 @@
 - A jumping racer is lifted by `y * at.scale`, so the arc grows with the sprite; the shadow stays on the road and shrinks as the racer rises
 - Track geometry — `track_length`, `finish_x`, `catch_up_distance` — arrives in every `world` message: the display draws the Finish gate and places the camera from it and keeps no copy of its own. Before the first `world` there is no gate and the camera parks at `DEFAULT_CAMERA_DISTANCE`; `CAMERA_PULLBACK` is purely how much extra road the viewer sees behind the kill line
 - `world` messages arrive at 30 Hz; the render loop interpolates between the last two snapshots about 100 ms behind the newest one
+- The result banner is also the next-race prompt: `game_ended.next_race_in` starts a one-second countdown and `next_race_ready` updates the `ready/total` line, so viewers can see Players opting in before the new session replaces the old one
 - Add `?debug=1` to log received message types and the frame rate to the console, and to draw the camera state (distance, target, frame time) over the canvas

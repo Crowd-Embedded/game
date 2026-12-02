@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import asyncio
 import os
 import time
+from collections.abc import Callable
 
 from fastapi import WebSocket
 
@@ -19,6 +22,7 @@ from game.config import (
     PLAYER_SPEED,
     POWERUP_BOOST_DURATION,
     POWERUP_BOOST_FACTOR,
+    RESULT_SECONDS,
     SNAPSHOT_RATE,
     START_X,
     TICK_INTERVAL,
@@ -36,6 +40,8 @@ class GameSession:
         code: str,
         states: dict[GameState, StateBehavior] | None = None,
         clock=time.monotonic,
+        result_seconds: float = RESULT_SECONDS,
+        on_ended: Callable[[GameSession], None] | None = None,
     ):
         self.code = code
         self._states = STATES if states is None else states
@@ -53,6 +59,8 @@ class GameSession:
         self._finishing: bool = False
         self._obstacles: list[list[int]] = []
         self._powerups: list[list[dict]] = []
+        self._result_seconds = result_seconds
+        self._on_ended = on_ended
 
     def prepare_obstacles(self) -> None:
         import random
@@ -102,12 +110,21 @@ class GameSession:
         return len(self._players)
 
     @property
+    def players(self) -> ParticipantSet:
+        return self._players
+
+    @property
     def spectators(self) -> ParticipantSet:
         return self._spectators
 
     @property
     def winner(self) -> dict | None:
         return self._winner
+
+    @property
+    def next_race_in(self) -> int | None:
+        seconds = int(self._result_seconds)
+        return seconds if seconds > 0 else None
 
     @property
     def game_task_done(self) -> bool | None:
@@ -123,9 +140,13 @@ class GameSession:
     def has_player(self, client_id: str) -> bool:
         return self._players.contains(client_id)
 
-    async def add_player(self, client_id: str, name: str | None = None) -> Player:
+    async def add_player(
+        self, client_id: str, name: str | None = None, color: str | None = None
+    ) -> Player:
         async with self._join_lock:
-            next_state = await self._states[self._state].on_join(self, client_id, name)
+            next_state = await self._states[self._state].on_join(
+                self, client_id, name, color
+            )
             if next_state is not None:
                 await self._enter(next_state)
             player = self._players.get(client_id)
@@ -153,17 +174,23 @@ class GameSession:
         finally:
             self.finished.set()
 
-    def register_player(self, client_id: str, name: str | None = None) -> Player:
-        color = PLAYER_COLORS[len(self._players) % len(PLAYER_COLORS)]
+    def register_player(
+        self, client_id: str, name: str | None = None, color: str | None = None
+    ) -> Player:
+        if color is None:
+            color = PLAYER_COLORS[len(self._players) % len(PLAYER_COLORS)]
         if not name:
             name = generate_name()
         return self._players.add(client_id, color=color, name=name)
 
+    def remove_player(self, client_id: str):
+        self._players.remove(client_id)
+
     def attach_player(self, client_id: str, websocket: WebSocket):
         self._players.attach(client_id, websocket)
 
-    def detach_player(self, client_id: str):
-        self._players.detach(client_id)
+    def detach_player(self, client_id: str, websocket: WebSocket | None = None):
+        self._players.detach(client_id, websocket)
 
     def attach_spectator(self, spectator_id: str, websocket: WebSocket):
         # A spectator follows sessions, so it may arrive before this session knows it.
@@ -460,7 +487,12 @@ class GameSession:
         if self._tick_task and not self._tick_task.done():
             self._tick_task.cancel()
         self._state = GameState.ENDED
-        await self.broadcast(messages.game_ended(self._winner))
+        # Drop every seat's opt-in before anyone sees the result, so a Player
+        # answering the prompt is opting in to the *next* race, not this one.
+        if self._on_ended is not None:
+            self._on_ended(self)
+        await self.broadcast(messages.game_ended(self._winner, self.next_race_in))
+        await self.broadcast(messages.next_race_ready(0, self.player_count))
         self.finished.set()
 
     def mark_countdown_started(self):
@@ -482,8 +514,12 @@ class GameSession:
         return max(0, GAME_DURATION_SECONDS - int(elapsed))
 
     async def finish(self):
-        # game_ended is already broadcast by end_game(); here we only release sockets.
-        await self._players.close_all()
+        # Player sockets follow the Game Lifecycle now: the player endpoint
+        # closes the seats that were not carried into the next session. Merely
+        # dropping the session's references lets a released Player receive its
+        # goodbye before the socket goes away.
+        self._players.clear()
+        self._spectators.clear()
 
     async def broadcast(self, message: dict):
         """Fan out concurrently so one slow socket cannot stall the tick."""

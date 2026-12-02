@@ -25,8 +25,12 @@ A Player who has fallen more than the chase-camera distance behind the leader. E
 _Avoid_: Out, dead, disqualified, DNF
 
 **Player**:
-A connected participant in a Game Session, identified by a client_id and linked to a WebSocket for receiving game events.
+A connected participant in a Game Session, identified by a client_id and linked to a WebSocket for receiving game events. The Player's name and colour belong to their Player Seat, so they survive a session rotation.
 _Avoid_: User, client, member
+
+**Player Seat**:
+A Player's remembered identity — client_id, name and colour — owned by the Game Lifecycle instead of a Game Session. During the result window a Player opts in to the next race; an opted-in seat is rebuilt into the new Game Session with the same client_id and colour, and its WebSocket is carried over rather than closed.
+_Avoid_: Account, profile, slot, user
 
 **Spectator**:
 A read-only observer connected to a Game Session via WebSocket. Spectators see the same events as Players but cannot participate.
@@ -45,5 +49,5 @@ An outbound message sent to Players and Spectators describing a change in Game S
 _Avoid_: message, packet, notification
 
 **Game Lifecycle**:
-The orchestration of Game Session creation and rotation (generating a new Game Code after each session ends).
+The orchestration of Game Session creation and rotation (generating a new Game Code after each session ends, prompting Players to race again, and carrying opted-in Player Seats into the next session).
 _Avoid_: Lobby, matchmaking, coordinator

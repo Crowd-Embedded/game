@@ -45,8 +45,13 @@
     <string name="surface_race_over">RACE OVER</string>
     <string name="surface_winner">%1$s won.</string>
     <string name="surface_no_winner">Nobody crossed the Finish Line.</string>
-    <string name="surface_next_in_moment">Next Game Session in a moment</string>
-    <string name="surface_join_next">Join next Game Session</string>
+    <string name="surface_next_in">Next race in %1$d s</string>
+    <string name="surface_next_starting">Next race starting…</string>
+    <string name="surface_ready">%1$d of %2$d ready</string>
+    <string name="surface_race_again">Race again</string>
+    <string name="surface_race_again_hint">Same colour, same name · %1$d s left</string>
+    <string name="surface_race_again_released">The next race is open — tap to join it.</string>
+    <string name="surface_ready_confirmed">You\'re in for the next race.</string>
 
     <string name="boost">BOOST</string>
     <string name="boost_count">BOOST ×%1$d</string>

@@ -25,8 +25,13 @@ async def debug_state(manager: GameManager = Depends(get_manager)):
         "players": session.player_count,
         "spectators": len(session.spectators),
         "winner": session.winner,
+        "next_race_in": session.next_race_in,
         "game_task_done": session.game_task_done,
         "tick_task_done": session.tick_task_done,
+        "roster": [
+            {"name": seat.name, "color": seat.color, "ready": seat.ready}
+            for seat in manager.roster
+        ],
         "positions": [
             {"name": p["name"], "x": round(p["x"], 1)} for p in session.players_state()
         ],

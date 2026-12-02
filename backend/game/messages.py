@@ -45,11 +45,32 @@ def player_eliminated(player_id: str, name: str) -> dict:
     return {"type": "player_eliminated", "player_id": player_id, "name": name}
 
 
-def game_ended(winner: dict | None = None) -> dict:
+def game_ended(winner: dict | None = None, next_race_in: int | None = None) -> dict:
     msg = {"type": "game_ended"}
     if winner is not None:
         msg["winner"] = winner
+    if next_race_in is not None:
+        msg["next_race_in"] = next_race_in
     return msg
+
+
+def next_race_ready(ready_count: int, player_count: int) -> dict:
+    return {
+        "type": "next_race_ready",
+        "ready_count": ready_count,
+        "player_count": player_count,
+    }
+
+
+def left(message: str | None = None) -> dict:
+    msg = {"type": "left"}
+    if message is not None:
+        msg["message"] = message
+    return msg
+
+
+def error(message: str) -> dict:
+    return {"type": "error", "message": message}
 
 
 def world(
@@ -93,9 +114,11 @@ class SessionSnapshot:
     powerups: tuple = ()
     game_time_remaining: int | None = None
     winner: dict | None = None
+    next_race_in: int | None = None
+    ready_count: int = 0
 
     @classmethod
-    def of(cls, session: GameSession) -> SessionSnapshot:
+    def of(cls, session: GameSession, ready_count: int = 0) -> SessionSnapshot:
         return cls(
             code=session.code,
             state=session.state,
@@ -106,14 +129,20 @@ class SessionSnapshot:
             powerups=tuple(session.powerups),
             game_time_remaining=session.remaining_game_time(),
             winner=session.winner,
+            next_race_in=session.next_race_in,
+            ready_count=ready_count,
         )
 
 
 def player_init(snapshot: SessionSnapshot) -> list[dict]:
+    # Always tell a Player which Game Session they landed in. A socket that is
+    # carried across a rotation needs the new Game Code and phase without
+    # re-joining; the rest of the init follows from that state.
+    msgs = [state(snapshot.code, snapshot.state, snapshot.player_count)]
     if snapshot.state == GameState.COUNTDOWN:
-        return [countdown_started(snapshot.countdown_remaining)]
+        msgs.append(countdown_started(snapshot.countdown_remaining))
+        return msgs
     if snapshot.state == GameState.PLAYING:
-        msgs = []
         if snapshot.game_time_remaining is not None:
             msgs.append(
                 game_started(
@@ -136,11 +165,31 @@ def player_init(snapshot: SessionSnapshot) -> list[dict]:
             )
         )
         return msgs
-    return []
+    if snapshot.state == GameState.ENDED:
+        # A socket that returns during the result window still gets the result
+        # and the chance to opt in for the next race.
+        if snapshot.players:
+            msgs.append(
+                world(
+                    list(snapshot.players),
+                    list(snapshot.obstacles),
+                    list(snapshot.powerups),
+                )
+            )
+        msgs.append(game_ended(snapshot.winner, snapshot.next_race_in))
+        msgs.append(next_race_ready(snapshot.ready_count, snapshot.player_count))
+        return msgs
+    return msgs
 
 
 def spectator_init(snapshot: SessionSnapshot) -> list[dict]:
     messages = [state(snapshot.code, snapshot.state, snapshot.player_count)]
+    if snapshot.players:
+        # A spectator who joins mid-waiting (or is re-attached after rotation)
+        # should see the Players already standing at the start line.
+        messages.append(
+            player_joined(snapshot.player_count, list(snapshot.players), MAX_PLAYERS)
+        )
     if snapshot.state == GameState.COUNTDOWN:
         messages.append(countdown_started(snapshot.countdown_remaining))
     if snapshot.state == GameState.PLAYING:
@@ -175,5 +224,6 @@ def spectator_init(snapshot: SessionSnapshot) -> list[dict]:
                     list(snapshot.powerups),
                 )
             )
-        messages.append(game_ended(snapshot.winner))
+        messages.append(game_ended(snapshot.winner, snapshot.next_race_in))
+        messages.append(next_race_ready(snapshot.ready_count, snapshot.player_count))
     return messages

@@ -77,6 +77,9 @@ data class PlayerUiState(
     val countdown: Int = 0,
     val boostCharges: Int = 0,
     val winnerName: String? = null,
+    val nextRaceIn: Int = 0,
+    val readyCount: Int = 0,
+    val readySent: Boolean = false,
     val banner: Banner? = null,
     val problem: Problem? = null,
 ) {
@@ -108,6 +111,10 @@ class PlayerViewModel : ViewModel() {
 
     private var job: Job? = null
     private var socket: WebSocket? = null
+
+    /** The seat this phone holds; kept across a dropped socket so a retry resumes it. */
+    private var clientId: String? = null
+    private var seated = false
 
     fun onNameChange(value: String) = _state.update { it.copy(name = value, problem = null) }
 
@@ -144,6 +151,8 @@ class PlayerViewModel : ViewModel() {
         }
 
         job?.cancel()
+        clientId = null
+        seated = false
         _state.update {
             it.copy(
                 link = Link.CONNECTING,
@@ -155,6 +164,9 @@ class PlayerViewModel : ViewModel() {
                 countdown = 0,
                 boostCharges = 0,
                 winnerName = null,
+                nextRaceIn = 0,
+                readyCount = 0,
+                readySent = false,
                 banner = Banner.FindingCode,
                 problem = null,
             )
@@ -165,6 +177,8 @@ class PlayerViewModel : ViewModel() {
     fun stop() {
         job?.cancel()
         job = null
+        clientId = null
+        seated = false
         socket?.close(1000, "stop")
         socket = null
         _state.update {
@@ -177,9 +191,27 @@ class PlayerViewModel : ViewModel() {
                 countdown = 0,
                 boostCharges = 0,
                 winnerName = null,
+                nextRaceIn = 0,
+                readyCount = 0,
+                readySent = false,
                 banner = null,
                 problem = null,
             )
+        }
+    }
+
+    /**
+     * Answer the next-race prompt on the seat this phone already holds. With
+     * autojoin off this is the explicit extra action; after a release (the
+     * result window closed first) it falls back to a fresh join.
+     */
+    fun playAgain() {
+        val snapshot = _state.value
+        if (seated && socket != null && snapshot.phase == GamePhase.ENDED) {
+            _state.update { it.copy(readySent = true) }
+            sendAction("play_again")
+        } else {
+            join()
         }
     }
 
@@ -195,12 +227,18 @@ class PlayerViewModel : ViewModel() {
 
     private fun send(action: String) {
         if (!_state.value.canAct) return
+        sendAction(action)
+    }
+
+    private fun sendAction(action: String) {
         val payload = JSONObject().put("type", "action").put("action", action).toString()
         socket?.send(payload)
     }
 
     override fun onCleared() {
         job?.cancel()
+        clientId = null
+        seated = false
         socket?.close(1000, "cleared")
         socket = null
     }
@@ -208,11 +246,11 @@ class PlayerViewModel : ViewModel() {
     // ---- Session loop -----------------------------------------------------
 
     private sealed interface Outcome {
-        /** The backend ended the Game Session. */
-        data object Ended : Outcome
-
-        /** The socket went away without the session ending. */
+        /** The socket went away without the Game Lifecycle releasing the seat. */
         data object Dropped : Outcome
+
+        /** The backend released the seat because the next-race prompt was missed. */
+        data object Released : Outcome
     }
 
     private class SessionProblem(
@@ -259,10 +297,13 @@ class PlayerViewModel : ViewModel() {
 
             backoff = 800L
             when (outcome) {
-                Outcome.Ended -> {
+                // The result window closed before this phone answered, so the
+                // seat is gone. With autojoin on, start over on the next code;
+                // otherwise wait for the Player to ask again.
+                Outcome.Released -> {
+                    clientId = null
+                    seated = false
                     if (!_state.value.autoJoin) {
-                        // The race is over and nothing is attached any more, so
-                        // the HUD must stop claiming a connection.
                         _state.update { it.copy(link = Link.IDLE, banner = null) }
                         return
                     }
@@ -270,6 +311,8 @@ class PlayerViewModel : ViewModel() {
                     delay(1_200)
                 }
 
+                // A dropped socket may still own its seat; retry the join with
+                // the same client_id so the colour and name come back.
                 Outcome.Dropped -> {
                     _state.update {
                         it.copy(link = Link.LOST, banner = Banner.Reconnecting, problem = null)
@@ -281,8 +324,8 @@ class PlayerViewModel : ViewModel() {
     }
 
     /**
-     * Fetch the current Game Code, join, and stay attached until the session
-     * ends or the socket drops. Returns only when this attempt is over.
+     * Fetch the current Game Code, join, and stay attached across races until
+     * the socket drops or the backend releases the seat.
      */
     private suspend fun playOnce(host: String, name: String): Outcome {
         _state.update {
@@ -294,20 +337,25 @@ class PlayerViewModel : ViewModel() {
                 boostCharges = 0,
                 winnerName = null,
                 countdown = 0,
+                nextRaceIn = 0,
+                readyCount = 0,
+                readySent = false,
             )
         }
 
         val code = fetchCode(host)
         _state.update { it.copy(code = code, banner = Banner.Joining(code)) }
 
-        val joined = joinGame(host, code, name)
+        val joined = joinGame(host, code, name, clientId)
+        clientId = joined.clientId
+        seated = true
         _state.update {
             it.copy(
                 link = Link.LIVE,
                 banner = null,
                 problem = null,
                 code = code,
-                phase = if (joined.status == "countdown") GamePhase.COUNTDOWN else GamePhase.WAITING,
+                phase = phaseOf(joined.status),
                 countdown = joined.timeRemaining,
             )
         }
@@ -315,15 +363,18 @@ class PlayerViewModel : ViewModel() {
         val outcome = CompletableDeferred<Outcome>()
 
         return coroutineScope {
-            // countdown_started is sent once; the phone owns the ticking from there.
+            // countdown_started is sent once; the phone owns the ticking from
+            // there. The result window's next-race countdown ticks the same way.
             val ticker = launch {
                 while (isActive) {
                     delay(1_000)
                     _state.update { current ->
-                        if (current.phase == GamePhase.COUNTDOWN && current.countdown > 0) {
-                            current.copy(countdown = current.countdown - 1)
-                        } else {
-                            current
+                        when {
+                            current.phase == GamePhase.COUNTDOWN && current.countdown > 0 ->
+                                current.copy(countdown = current.countdown - 1)
+                            current.phase == GamePhase.ENDED && current.nextRaceIn > 0 ->
+                                current.copy(nextRaceIn = current.nextRaceIn - 1)
+                            else -> current
                         }
                     }
                 }
@@ -346,11 +397,13 @@ class PlayerViewModel : ViewModel() {
         }
     }
 
-    private fun listener(clientId: String, outcome: CompletableDeferred<Outcome>) =
+    private fun listener(playerId: String, outcome: CompletableDeferred<Outcome>) =
         object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val message = runCatching { JSONObject(text) }.getOrNull() ?: return
                 when (message.optString("type")) {
+                    "state" -> readState(message)
+
                     "countdown_started" -> _state.update {
                         it.copy(
                             phase = GamePhase.COUNTDOWN,
@@ -372,7 +425,7 @@ class PlayerViewModel : ViewModel() {
                         )
                     }
 
-                    "player_eliminated" -> if (message.optString("player_id") == clientId) {
+                    "player_eliminated" -> if (message.optString("player_id") == playerId) {
                         _state.update { it.copy(me = PlayerStatus.ELIMINATED) }
                     }
 
@@ -386,12 +439,38 @@ class PlayerViewModel : ViewModel() {
                                 winnerName = winner,
                                 countdown = 0,
                                 boostCharges = 0,
+                                nextRaceIn = message.optInt("next_race_in", 0),
+                                readyCount = 0,
+                                readySent = false,
+                                banner = null,
+                                problem = null,
                             )
                         }
-                        outcome.complete(Outcome.Ended)
+                        // Autojoin answers the prompt now; with it off the
+                        // Race again button calls playAgain().
+                        if (_state.value.autoJoin) {
+                            sendAction("play_again")
+                            _state.update { it.copy(readySent = true) }
+                        }
                     }
 
-                    "world" -> readWorld(message, clientId)
+                    "next_race_ready" -> _state.update { current ->
+                        current.copy(
+                            readyCount = message.optInt("ready_count", 0),
+                            playerCount = message.optInt(
+                                "player_count",
+                                current.playerCount ?: 0,
+                            ),
+                        )
+                    }
+
+                    "left" -> {
+                        seated = false
+                        clientId = null
+                        outcome.complete(Outcome.Released)
+                    }
+
+                    "world" -> readWorld(message, playerId)
                 }
             }
 
@@ -403,6 +482,35 @@ class PlayerViewModel : ViewModel() {
                 outcome.complete(Outcome.Dropped)
             }
         }
+
+    /**
+     * `state` arrives on every attach, including the re-attach after a
+     * rotation. A changed Game Code means a fresh Game Session, so the result
+     * and the next-race prompt reset with it.
+     */
+    private fun readState(message: JSONObject) {
+        val incoming = phaseOf(message.optString("state"))
+        _state.update { current ->
+            val code = message.optString("code").takeIf { it.isNotBlank() }
+            val newSession = code != null && code != current.code
+            current.copy(
+                code = code ?: current.code,
+                phase = incoming,
+                playerCount = message.optInt("player_count", current.playerCount ?: 0),
+                maxPlayers = message.optInt("max_players", current.maxPlayers ?: 0)
+                    .takeIf { it > 0 } ?: current.maxPlayers,
+                me = if (newSession) PlayerStatus.RACING else current.me,
+                boostCharges = if (newSession) 0 else current.boostCharges,
+                winnerName = if (newSession) null else current.winnerName,
+                countdown = if (newSession) 0 else current.countdown,
+                nextRaceIn = if (newSession) 0 else current.nextRaceIn,
+                readyCount = if (newSession) 0 else current.readyCount,
+                readySent = if (newSession) false else current.readySent,
+                banner = if (newSession || incoming == GamePhase.WAITING) null else current.banner,
+                problem = null,
+            )
+        }
+    }
 
     /** `world` is the only message that tells a Player about their own race. */
     private fun readWorld(message: JSONObject, clientId: String) {
@@ -447,25 +555,30 @@ class PlayerViewModel : ViewModel() {
         }
     }
 
-    private suspend fun joinGame(host: String, code: String, name: String): Joined =
-        withContext(Dispatchers.IO) {
-            val payload = JSONObject().put("code", code).put("name", name).toString()
-            val request = Request.Builder()
-                .url("http://$host/api/v1/player/join")
-                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            http.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw refusal(response.code, body)
-                val json = runCatching { JSONObject(body) }
-                    .getOrElse { throw IOException("malformed join response") }
-                Joined(
-                    clientId = json.optString("client_id"),
-                    status = json.optString("status", "waiting"),
-                    timeRemaining = json.optInt("time_remaining", 0),
-                )
-            }
+    private suspend fun joinGame(
+        host: String,
+        code: String,
+        name: String,
+        resumeId: String?,
+    ): Joined = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("code", code).put("name", name)
+        if (resumeId != null) payload.put("client_id", resumeId)
+        val request = Request.Builder()
+            .url("http://$host/api/v1/player/join")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw refusal(response.code, body)
+            val json = runCatching { JSONObject(body) }
+                .getOrElse { throw IOException("malformed join response") }
+            Joined(
+                clientId = json.optString("client_id"),
+                status = json.optString("status", "waiting"),
+                timeRemaining = json.optInt("time_remaining", 0),
+            )
         }
+    }
 
     /**
      * The backend refuses a join for reasons that are normal during a lunch
@@ -515,4 +628,11 @@ internal fun normalizeHost(raw: String): String? {
     val port = host.substringAfterLast(':', "")
     val hasPort = port.isNotEmpty() && port.all { it.isDigit() }
     return if (hasPort) host else "$host:8000"
+}
+
+private fun phaseOf(status: String): GamePhase = when (status.lowercase()) {
+    "countdown" -> GamePhase.COUNTDOWN
+    "playing" -> GamePhase.PLAYING
+    "ended" -> GamePhase.ENDED
+    else -> GamePhase.WAITING
 }

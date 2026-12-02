@@ -55,6 +55,8 @@ let countdownInterval = null;
 let countdownHideTimeout = null;
 let gameTimerInterval = null;
 let winner = null;
+let nextRace = null;
+let nextRaceInterval = null;
 let lastFrameTime = 0;
 const finishBursts = [];
 const finishedPrev = new Set();
@@ -197,18 +199,68 @@ function startGameTimer(seconds) {
   }, 1000);
 }
 
-function showWinner(banner) {
+function showWinner(banner, nextRaceIn) {
   winner = banner;
   if (!banner) {
-    winnerBanner.classList.add('hidden');
+    hideWinner();
     return;
   }
-  winnerBanner.innerHTML = `WINNER<span class="winner-name" style="color:${banner.color || '#00ff88'}">${banner.name || 'Unknown'}</span><span class="winner-sub">New race starting…</span>`;
+  const name = escapeHtml(banner.name || 'Unknown');
+  winnerBanner.innerHTML = `WINNER<span class="winner-name" style="color:${banner.color || '#00ff88'}">${name}</span><span class="winner-sub" id="winner-sub"></span>`;
   winnerBanner.classList.remove('hidden');
+
+  nextRace = {
+    endsAt: nextRaceIn ? performance.now() + nextRaceIn * 1000 : null,
+    ready: 0,
+    total: 0,
+  };
+  if (nextRaceInterval) clearInterval(nextRaceInterval);
+  nextRaceInterval = nextRace.endsAt
+    ? setInterval(updateNextRaceLine, 200)
+    : null;
+  updateNextRaceLine();
+}
+
+// The result banner doubles as the next-race prompt: how long is left and how
+// many of the finishing Players have opted to race again.
+function updateNextRaceLine() {
+  const sub = document.getElementById('winner-sub');
+  if (!sub || !nextRace) return;
+  const parts = [];
+  if (nextRace.total) {
+    parts.push(`${nextRace.ready}/${nextRace.total} ready`);
+  }
+  if (nextRace.endsAt !== null) {
+    const left = Math.max(0, Math.ceil((nextRace.endsAt - performance.now()) / 1000));
+    if (left > 0) {
+      parts.push(`next race in ${left}s`);
+    } else {
+      parts.push('next race starting…');
+      if (nextRaceInterval) {
+        clearInterval(nextRaceInterval);
+        nextRaceInterval = null;
+      }
+    }
+  }
+  sub.textContent = parts.join(' · ');
+}
+
+function setNextRaceReady(readyCount, playerCount) {
+  if (!nextRace) {
+    nextRace = { endsAt: null, ready: 0, total: 0 };
+  }
+  nextRace.ready = readyCount || 0;
+  nextRace.total = playerCount || nextRace.total;
+  updateNextRaceLine();
 }
 
 function hideWinner() {
   winner = null;
+  nextRace = null;
+  if (nextRaceInterval) {
+    clearInterval(nextRaceInterval);
+    nextRaceInterval = null;
+  }
   winnerBanner.classList.add('hidden');
 }
 
@@ -1217,7 +1269,10 @@ async function connect() {
           timerDisplay.classList.add('hidden');
           setState('ended');
           joinInfo.classList.add('hidden');
-          showWinner(msg.winner);
+          showWinner(msg.winner, msg.next_race_in);
+          break;
+        case 'next_race_ready':
+          setNextRaceReady(msg.ready_count, msg.player_count);
           break;
         case 'player_joined':
           setPlayerCount(msg.player_count, msg.max_players || 6);

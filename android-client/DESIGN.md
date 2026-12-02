@@ -264,7 +264,9 @@ surface. No hard offsets, no glass, no blur.
 - **Pressed:** the panel floods to neon green and the label goes near-black,
   with a 0.982 scale and a haptic.
 - **Disabled (waiting, countdown, ended, eliminated):** a slate panel with the
-  state word and a one-line explanation.
+  state word and a one-line explanation. When a race has ended, the panel shows
+  the winner, the next-race countdown and the ready count; with autojoin off it
+  carries the Race again button and the seconds left in the result window.
 - **Boost chip:** floats in the top-right corner, cyan container, only while a
   charge is held. It never shifts the surface below it.
 

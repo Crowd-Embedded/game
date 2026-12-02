@@ -12,6 +12,8 @@ import websockets
 BASE_URL = os.environ.get("BACKEND_URL", "http://localhost:8000/api/v1")
 WS_BASE_URL = BASE_URL.replace("http://", "ws://").replace("https://", "wss://")
 PLAYER_NAME = os.environ.get("PLAYER_NAME") or None
+# Optional: resume a seat after a restart, keeping its colour and name.
+PLAYER_ID = os.environ.get("PLAYER_ID") or None
 ACTION_INTERVAL_SECONDS = float(os.environ.get("ACTION_INTERVAL_SECONDS", "0.10"))
 JUMP_OPTIONS = (0.10, 0.20, 0.30)
 CURRENT_JUMP_CHANCE = 0.10
@@ -43,12 +45,14 @@ async def send_inputs(ws, stats):
             HAS_BOOST = False
 
 
-async def join(http: httpx.AsyncClient):
+async def join(http: httpx.AsyncClient, client_id: str | None):
     code_resp = await http.get(f"{BASE_URL}/code")
     code = code_resp.json()["code"]
     payload = {"code": code}
     if PLAYER_NAME:
         payload["name"] = PLAYER_NAME
+    if client_id:
+        payload["client_id"] = client_id
     join_resp = await http.post(f"{BASE_URL}/player/join", json=payload)
     if join_resp.status_code != 200:
         raise RuntimeError(f"join failed ({join_resp.status_code}): {join_resp.text}")
@@ -82,31 +86,55 @@ def report(stats, elapsed):
     )
 
 
-async def play_once(http: httpx.AsyncClient):
-    data = await join(http)
-    client_id = data["client_id"]
-    global CURRENT_JUMP_CHANCE
+def play_again(ws):
+    return ws.send(json.dumps({"type": "action", "action": "play_again"}))
+
+
+async def play_socket(client_id: str):
+    """Keep one socket for every race this Player is asked to join.
+
+    Returns True when the server released the seat (so the next join should ask
+    for a fresh one) and False when the socket simply dropped.
+    """
     global HAS_BOOST
     global CURRENT_RANK
-    CURRENT_JUMP_CHANCE = random.choice(JUMP_OPTIONS)
-    HAS_BOOST = False
-    CURRENT_RANK = 0
-    print(
-        f"joined name={data.get('name')} client_id={client_id} "
-        f"status={data['status']} jump_chance={CURRENT_JUMP_CHANCE:.0%}",
-        flush=True,
-    )
 
-    stats = new_stats()
     async with websockets.connect(
         f"{WS_BASE_URL}/player/ws/{client_id}", max_queue=None
     ) as ws:
-        action_task = None
+        stats = new_stats()
         started_at = None
+        action_task = None
+
+        async def stop_actions():
+            nonlocal action_task
+            if action_task is not None:
+                action_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await action_task
+                action_task = None
+
+        def start_race():
+            nonlocal stats, started_at, action_task
+            global HAS_BOOST
+            global CURRENT_RANK
+            global CURRENT_JUMP_CHANCE
+            CURRENT_JUMP_CHANCE = random.choice(JUMP_OPTIONS)
+            HAS_BOOST = False
+            CURRENT_RANK = 0
+            stats = new_stats()
+            started_at = time.monotonic()
+            print(f"race on jump_chance={CURRENT_JUMP_CHANCE:.0%}", flush=True)
+            if action_task is None:
+                action_task = asyncio.create_task(send_inputs(ws, stats))
+
         try:
-            async for raw in ws:
+            while True:
+                raw = await ws.recv()
                 msg = json.loads(raw)
-                if msg["type"] == "world":
+                kind = msg["type"]
+
+                if kind == "world":
                     now = time.monotonic()
                     previous = stats["last_world_at"]
                     if previous is not None:
@@ -126,17 +154,18 @@ async def play_once(http: httpx.AsyncClient):
                         if p.get("id") == client_id:
                             HAS_BOOST = bool((p.get("powerups") or {}).get("boost", 0))
                     if started_at is None:
-                        started_at = now
-                        print("game started", flush=True)
-                elif msg["type"] == "game_started":
+                        start_race()
+                elif kind == "game_started":
                     print("game_started event", flush=True)
-                elif msg["type"] == "player_eliminated":
+                    start_race()
+                elif kind == "player_eliminated":
                     print(
                         f"eliminated player_id={msg.get('player_id')} "
                         f"name={msg.get('name')}",
                         flush=True,
                     )
-                elif msg["type"] == "game_ended":
+                elif kind == "game_ended":
+                    await stop_actions()
                     winner = msg.get("winner") or {}
                     print(
                         f"winner={winner.get('name')} id={winner.get('id')}",
@@ -144,29 +173,52 @@ async def play_once(http: httpx.AsyncClient):
                     )
                     if started_at is not None:
                         report(stats, time.monotonic() - started_at)
-                    break
-
-                if action_task is None and msg["type"] in (
-                    "game_started",
-                    "world",
-                ):
-                    action_task = asyncio.create_task(send_inputs(ws, stats))
+                        started_at = None
+                    if not LOOP:
+                        await ws.send(json.dumps({"type": "action", "action": "leave"}))
+                        continue
+                    window = msg.get("next_race_in")
+                    when = f" in {window}s" if window else ""
+                    print(
+                        f"staying for the next race{when} (same colour)",
+                        flush=True,
+                    )
+                    await play_again(ws)
+                elif kind == "next_race_ready":
+                    print(
+                        f"next race ready {msg.get('ready_count')}/"
+                        f"{msg.get('player_count')}",
+                        flush=True,
+                    )
+                elif kind == "left":
+                    print(f"left: {msg.get('message', '')}", flush=True)
+                    return True
+                elif kind == "error":
+                    raise RuntimeError(msg.get("message", "server error"))
         finally:
-            if action_task is not None:
-                action_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await action_task
+            await stop_actions()
 
 
 async def main():
+    client_id = PLAYER_ID
     async with httpx.AsyncClient(timeout=10) as http:
         while True:
             failed = False
+            released = False
             try:
-                await play_once(http)
+                data = await join(http, client_id)
+                client_id = data["client_id"]
+                print(
+                    f"joined name={data.get('name')} color={data.get('color')} "
+                    f"client_id={client_id} status={data['status']}",
+                    flush=True,
+                )
+                released = await play_socket(client_id)
             except Exception as exc:  # noqa: BLE001 - keep the bot alive
                 print(f"error: {exc}", flush=True)
                 failed = True
+            if released:
+                client_id = None
             if not LOOP:
                 break
             # Joining a session that just ended is expected; back off quietly.

@@ -350,7 +350,7 @@ private fun ControllerScreen(state: PlayerUiState, viewModel: PlayerViewModel) {
                 onClick = viewModel::jump,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                SurfaceContent(state, countLabel, viewModel::join)
+                SurfaceContent(state, countLabel, viewModel::playAgain)
             }
 
             if (state.canAct && state.boostCharges > 0) {
@@ -517,17 +517,54 @@ private fun SurfaceContent(
             Spacer(Modifier.height(16.dp))
             if (state.autoJoin) {
                 Text(
-                    text = stringResource(R.string.surface_next_in_moment),
+                    text = if (state.nextRaceIn > 0) {
+                        stringResource(R.string.surface_next_in, state.nextRaceIn)
+                    } else {
+                        stringResource(R.string.surface_next_starting)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
+                val total = state.playerCount ?: 0
+                if (total > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.surface_ready, state.readyCount, total),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else if (state.readySent) {
+                Text(
+                    text = stringResource(R.string.surface_ready_confirmed),
+                    style = MaterialTheme.typography.titleSmall,
+                    textAlign = TextAlign.Center,
+                )
+                if (state.nextRaceIn > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.surface_next_in, state.nextRaceIn),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
             } else {
                 Button(onClick = onJoinNext) {
                     Text(
-                        text = stringResource(R.string.surface_join_next),
+                        text = stringResource(R.string.surface_race_again),
                         style = MaterialTheme.typography.titleSmall,
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (state.nextRaceIn > 0) {
+                        stringResource(R.string.surface_race_again_hint, state.nextRaceIn)
+                    } else {
+                        stringResource(R.string.surface_race_again_released)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
             }
         }
     }
