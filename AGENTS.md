@@ -6,16 +6,28 @@ Monorepo with four components: `backend/`, `frontend/`, `client/`, and `android-
 
 ## Checks
 
-`./scripts/check.sh` is the gate: `ruff check`, `ruff format --check`, `pytest`, and a
-syntax check of `frontend/app.js`. CI (`.github/workflows/check.yml`) runs that same
-script; `pre-commit install` wires the lint half into commits.
+`./scripts/check.sh` is the gate for `backend/` and `frontend/`: `ruff check`,
+`ruff format --check`, `pytest`, and `node --check frontend/app.js`. It refuses to run
+without the pinned toolchain rather than checking with a different version. CI
+(`.github/workflows/check.yml`) runs that script plus `actionlint`; `pre-commit install`
+wires the lint half into commits. See `docs/agents/ci.md` when a run fails.
 
-The toolchain is pinned in `requirements-dev.txt`. On NixOS, or anywhere `python3` and
-`node` are not on `PATH`, `nix develop` provides them.
+`android-client/` is **not** in that gate. A Kotlin change needs
+`cd android-client && nix develop -c ./gradlew assembleDebug`; the `android` workflow
+does the same on every pull request and publishes the APK as a download link.
 
-Some developers work on NixOS, where language runtimes are often not on `PATH` at all.
-On a NixOS system it is always fine to reach for `nix-shell` (or `nix develop`) to get
-the tools a command needs; do not assume `python3`, `node` or `java` exist globally.
+## Toolbelt
+
+| Tool | Comes from |
+|---|---|
+| `ruff`, `pytest` | `backend/.venv` after the Setup command below — run inside `nix develop`, where those binaries can start |
+| `node` | `nix develop` |
+| `gh`, `actionlint` | `nix-shell -p gh`, `nix-shell -p actionlint` |
+| JDK 21, Gradle, Android SDK | `android-client/`'s own `nix develop` |
+
+On NixOS, language runtimes are often not on `PATH` at all, so reaching for `nix-shell`
+or `nix develop` is always fine; do not assume `python3`, `node` or `java` exist
+globally.
 
 ## Setup
 
@@ -29,8 +41,7 @@ cd client && python3 -m venv .venv && source .venv/bin/activate && pip install -
 The frontend needs no setup — just a static file server.
 
 Install the lint and test tooling into `backend/.venv` with
-`backend/.venv/bin/pip install -r requirements-dev.txt`; `scripts/check.sh` prefers that
-interpreter over one on `PATH`.
+`backend/.venv/bin/pip install -r requirements-dev.txt`.
 
 Alternatively, backend + frontend can be started with Docker:
 
