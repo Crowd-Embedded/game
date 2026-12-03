@@ -29,6 +29,8 @@ nix-shell -p gh --run "gh <subcommand>"
 
 `gh` is not authenticated yet; a human runs `nix-shell -p gh --run "gh auth login"` once.
 
+Reading a failed workflow run is described in `docs/agents/ci.md`.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
