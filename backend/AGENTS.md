@@ -19,7 +19,7 @@
 - GET /api/v1/debug/state returns the live session (state, players, positions, roster) — dev only
 - WS /api/v1/player/ws/{client_id} receives JSON events: state, countdown_started, game_started, world, player_eliminated, game_ended, next_race_ready, left
 - `state` is sent on every socket attach (including after a rotation), carrying the current Game Code, Game State and Player count, so a carried Player never re-joins just to learn the new code
-- WS /api/v1/player/ws/{client_id} accepts `{"type": "action", "action": "jump"}` and `{"type": "action", "action": "boost"}` during play; during the result window it accepts `"play_again"` (opt in to the next race) and `"leave"` (give up the seat)
+- WS /api/v1/player/ws/{client_id} accepts `{"type": "action", "action": "jump"}`, `"left"`, `"right"` and `"boost"` during play; during the result window it accepts `"play_again"` (opt in to the next race) and `"leave"` (give up the seat)
 - `game_ended` carries `next_race_in` (the opt-in window, in seconds); `next_race_ready` carries `ready_count` / `player_count`
 - One player socket survives session rotation: a Player who sends `play_again` is re-attached to the new session with the same client_id, name and colour. A Player who does not answer before rotation is released and receives `left`
 - WS /api/v1/spectator/ws/{spectator_id} receives state, countdown_started, game_started, world, game_ended, next_race_ready, player_joined
@@ -27,13 +27,16 @@
 
 ## Simulation
 
-- The server is authoritative: every racer runs forward on its own at `PLAYER_SPEED`; the only input is a jump or a held boost charge (`game/actions.py`)
-- Jumping is vertical only: `JUMP_VELOCITY` up, `JUMP_GRAVITY` down, no stacking mid-air. It clears crates and adds no speed of its own
-- Crates slow a grounded racer (`OBSTACLE_SLOW_FACTOR` for `OBSTACLE_SLOW_SECONDS`); a boost powerup multiplies speed for `POWERUP_BOOST_DURATION`. Placement density is per 1000 px of Track and scales with `FINISH_X`, so a longer Track stays populated from start to Finish Line
+- The server is authoritative: every racer runs forward on its own at `PLAYER_SPEED`; the inputs are a Lane Change (`left` / `right`), a jump, and a held boost charge (`game/actions.py`)
+- A Track is always `LANES` (6) wide whatever the number of Players, because a Wall needs a Lane to escape into (ADR-0001). A Lane holds one racer; the start grid fills from the middle out
+- A Lane Change steps exactly one Lane, instantly, at no speed cost, and is allowed mid-jump. Stepping off either end is ignored rather than wrapped
+- Jumping is vertical only: `JUMP_VELOCITY` up, `JUMP_GRAVITY` down, no stacking mid-air. The apex sits between `CRATE_HEIGHT` and `WALL_HEIGHT` (ADR-0002), so a jump clears a Crate and never a Wall; it adds no speed of its own
+- Every Obstacle carries a height and collides only when a racer crosses it at or below that height. Obstacles slow (`OBSTACLE_SLOW_FACTOR` for `OBSTACLE_SLOW_SECONDS`); a boost powerup multiplies speed for `POWERUP_BOOST_DURATION`. They are laid out as one event stream down the Track at `OBSTACLE_CELLS_PER_1000` lane-cells per 1000 px — a Crate spends one cell, a Wall two — with `OBSTACLE_MIN_GAP` between events, so no x is ever fully blocked
+- Two racers in one Lane within `PACK_REACH` have a Pack Collision: both slow for `PACK_SLOW_SECONDS`, then a coin flip splits them between the Lane they are in and the one the mover came from, so a Lane Change can be thrown back. A third racer in the target Lane collides on the next tick
 - 60 Hz fixed timestep (`TICK_RATE`), world snapshots broadcast at 30 Hz (`SNAPSHOT_RATE`, an exact tick multiple)
-- The chase camera is also the kill line: any player more than `CAMERA_DISTANCE` behind the leader is eliminated — frozen, ignored by `apply_action`, flagged `eliminated` in `players_state()`, and announced with `player_eliminated`. Crates and boosts spread the pack, so the line is live in every race
+- The chase camera is also the kill line: any player more than `CAMERA_DISTANCE` behind the leader is eliminated — frozen, ignored by `apply_action`, and flagged `eliminated` in `players_state()`, announced with `player_eliminated`. An eliminated racer vacates its Lane, so it never blocks as an invisible Wall
 - A race ends when the winning Player has landed past `FINISH_X` (+40 px), when only one un-eliminated player remains (that survivor wins immediately, with no victory lap), or at `GAME_DURATION_SECONDS`. Crossing the line only marks a Player `finished`; jumping is then ignored even if a client sends it
-- `world` carries `track_length`, `finish_x` and `catch_up_distance`, so every client draws the Finish gate and places the camera from the same geometry the server simulates
+- `world` carries `track_length`, `finish_x`, `catch_up_distance` and `lanes`, plus `players[].lane`; `obstacles` is a flat list of `{id, kind, x, lane, span, height}` with stable ids and `powerups` a flat list of `{id, type, x, lane}`. Every client draws the same geometry the server simulates and keeps no copy of its own
 - Winning is decided on the server; `game_ended` carries `{id, name, color}` for the winner
 
 ## Layout
@@ -44,4 +47,4 @@
 - `game/roster.py` — Player Seats (name, colour, next-race opt-in) that outlive a session
 - `game/gamemanager.py` — session rotation, the result window, carrying opted-in seats
 - `api/` — HTTP join endpoints and the player/spectator WebSockets
-- `tests/` — pytest invariants: race fits the time limit, placement spans the Track, `world` carries the geometry, seats keep identity across sessions
+- `tests/` — pytest invariants: race fits the time limit, obstacle density and gaps span the Track, no x blocks every Lane, a Crate is jumpable and a Wall is not, Lane Changes clamp at the edges, a Pack Collision splits two racers, `world` carries the geometry, seats keep identity across sessions

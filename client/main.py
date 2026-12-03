@@ -20,14 +20,87 @@ CURRENT_JUMP_CHANCE = 0.10
 HAS_BOOST = False
 CURRENT_RANK = 0
 LOOP = os.environ.get("PLAYER_LOOP", "true").lower() in ("1", "true", "yes")
+# Lane awareness: the newest world snapshot is what makes a bot dodge instead of
+# walking into Walls. A Wall always forces a Lane Change, a Crate only sometimes.
+SNAPSHOT: dict = {}
+LANE_SCAN_AHEAD = 220.0  # world px of Track read ahead when deciding
+LANE_CLEARANCE = 30.0  # never step this close to another racer
+CRATE_DODGE_CHANCE = 0.20
 
 
-async def send_inputs(ws, stats):
-    """Roll for a jump or a boost every interval; the server runs the racer."""
+def _own(snapshot: dict, client_id: str) -> tuple[int, float] | tuple[None, float]:
+    for player in snapshot.get("players") or []:
+        if player.get("id") == client_id:
+            return player.get("lane"), player.get("x", 0.0)
+    return None, 0.0
+
+
+def _blocked(snapshot: dict, lane: int, start: float, end: float) -> dict | None:
+    """The first Obstacle standing in this Lane between start and end."""
+    for obstacle in snapshot.get("obstacles") or []:
+        if not obstacle["lane"] <= lane < obstacle["lane"] + obstacle["span"]:
+            continue
+        if start <= obstacle["x"] <= end:
+            return obstacle
+    return None
+
+
+def _occupied(snapshot: dict, lane: int, client_id: str, x: float) -> bool:
+    """Whether another racer sits close enough in this Lane to cause a collision."""
+    for player in snapshot.get("players") or []:
+        if player.get("id") == client_id or player.get("eliminated"):
+            continue
+        if (
+            player.get("lane") == lane
+            and abs(player.get("x", 0.0) - x) <= LANE_CLEARANCE
+        ):
+            return True
+    return False
+
+
+def plan_lane_change(snapshot: dict, client_id: str) -> str | None:
+    """A "left"/"right" action when stepping aside is worth it, else None.
+
+    Walls are never jumpable, so one ahead is always dodged; Crates only sometimes, so
+    the pack still takes hits. A candidate Lane is rejected when it is blocked further
+    along or when a racer is there — that is how the bots avoid manufacturing Pack
+    Collisions.
+    """
+    lane, x = _own(snapshot, client_id)
+    if lane is None:
+        return None
+    lanes = snapshot.get("lanes") or 6
+    ahead = _blocked(snapshot, lane, x + 20, x + LANE_SCAN_AHEAD)
+    if ahead is None:
+        return None
+    if ahead["span"] == 1 and random.random() >= CRATE_DODGE_CHANCE:
+        return None
+    for direction, action in ((-1, "left"), (1, "right")):
+        target = lane + direction
+        if target < 1 or target > lanes:
+            continue
+        if _occupied(snapshot, target, client_id, x):
+            continue
+        if _blocked(snapshot, target, x + 20, x + LANE_SCAN_AHEAD) is not None:
+            continue
+        return action
+    return None
+
+
+async def send_inputs(ws, stats, client_id: str):
+    """Roll for a Lane Change, a jump or a boost every interval; the server runs it."""
     global HAS_BOOST
     global CURRENT_RANK
     while True:
         await asyncio.sleep(ACTION_INTERVAL_SECONDS)
+        lane_action = plan_lane_change(SNAPSHOT, client_id)
+        if lane_action is not None:
+            await asyncio.wait_for(
+                ws.send(json.dumps({"type": "action", "action": lane_action})),
+                timeout=1.0,
+            )
+            stats["lane_changes"] += 1
+            continue
         # Jump roll (per-game chance).
         if random.random() < CURRENT_JUMP_CHANCE:
             await asyncio.wait_for(
@@ -63,6 +136,7 @@ def new_stats():
     return {
         "jumps_sent": 0,
         "boosts_sent": 0,
+        "lane_changes": 0,
         "world_count": 0,
         "first_world_at": None,
         "last_world_at": None,
@@ -82,7 +156,8 @@ def report(stats, elapsed):
     print(
         f"world messages/s={hz:.1f} avg_gap={avg_gap * 1000:.1f}ms "
         f"max_gap={stats['max_gap'] * 1000:.1f}ms "
-        f"jumps={stats['jumps_sent']} boosts={stats['boosts_sent']} total={stats['world_count']}"
+        f"jumps={stats['jumps_sent']} boosts={stats['boosts_sent']} "
+        f"lanes={stats['lane_changes']} total={stats['world_count']}"
     )
 
 
@@ -98,6 +173,7 @@ async def play_socket(client_id: str):
     """
     global HAS_BOOST
     global CURRENT_RANK
+    global SNAPSHOT
 
     async with websockets.connect(
         f"{WS_BASE_URL}/player/ws/{client_id}", max_queue=None
@@ -126,7 +202,7 @@ async def play_socket(client_id: str):
             started_at = time.monotonic()
             print(f"race on jump_chance={CURRENT_JUMP_CHANCE:.0%}", flush=True)
             if action_task is None:
-                action_task = asyncio.create_task(send_inputs(ws, stats))
+                action_task = asyncio.create_task(send_inputs(ws, stats, client_id))
 
         try:
             while True:
@@ -135,6 +211,7 @@ async def play_socket(client_id: str):
                 kind = msg["type"]
 
                 if kind == "world":
+                    SNAPSHOT = msg
                     now = time.monotonic()
                     previous = stats["last_world_at"]
                     if previous is not None:

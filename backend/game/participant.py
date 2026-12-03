@@ -64,16 +64,25 @@ class Player(Participant):
     keep_on_detach = True
     close_on_finish = False
 
-    def __init__(self, participant_id: str, color: str, name: str = ""):
+    def __init__(
+        self,
+        participant_id: str,
+        color: str,
+        name: str = "",
+        lane: int = 1,
+    ):
         super().__init__(participant_id)
         self.color = color
         self.name = name
         self.x = START_X
         self.y = START_Y
+        self.lane = lane
+        self.lane_from: int | None = None
         self.finished = False
         self.eliminated = False
         self.vy = 0.0
         self.slow_timer = 0.0
+        self.slow_factor = 1.0
         self.hit_obstacles: set[int] = set()
         self.powerups: dict[str, int] = {}
         self.boost_timer = 0.0
@@ -85,6 +94,21 @@ class Player(Participant):
 
     def move(self, position: tuple[float, float]):
         self.x, self.y = position
+
+    def move_lane(self, lane: int):
+        """Step into another Lane, remembering the one left behind.
+
+        Pack Collisions hand the two racers the Lanes involved, which includes the Lane
+        a racer came from — that memory is this field.
+        """
+        if lane == self.lane:
+            return
+        self.lane_from, self.lane = self.lane, lane
+
+    def apply_slow(self, factor: float, seconds: float):
+        """Slow a racer; the harsher factor and the longer duration win."""
+        self.slow_factor = min(self.slow_factor, factor)
+        self.slow_timer = max(self.slow_timer, seconds)
 
 
 class Spectator(Participant):

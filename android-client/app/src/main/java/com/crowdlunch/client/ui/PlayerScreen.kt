@@ -348,7 +348,18 @@ private fun ControllerScreen(state: PlayerUiState, viewModel: PlayerViewModel) {
                 enabled = state.canAct,
                 paint = mode.paint(),
                 onClick = viewModel::jump,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .laneSwipes(
+                        enabled = state.canAct,
+                        onSwipe = { direction ->
+                            when (direction) {
+                                SwipeDirection.LEFT -> viewModel.laneLeft()
+                                SwipeDirection.RIGHT -> viewModel.laneRight()
+                                SwipeDirection.UP -> viewModel.jump()
+                            }
+                        },
+                    ),
             ) {
                 SurfaceContent(state, countLabel, viewModel::playAgain)
             }
@@ -482,6 +493,12 @@ private fun SurfaceContent(
                 text = stringResource(R.string.surface_jump),
                 fontSize = PixelSizes.Jump,
                 color = scheme.primary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.surface_lane_hint),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
             )
         }
 

@@ -24,6 +24,10 @@
   colour come back. A fresh join (no client_id) may take a different colour.
 - Every socket attach starts with `state`, which carries the current Game Code,
   Game State and Player count — including after a rotation.
+- While a race is live the action surface is a gesture pad: tap jumps, swipe up
+  jumps, swipe left/right steps one Lane (the input is `"left"` / `"right"`).
+  A swipe needs 48 dp of travel and must dominate the other axis two to one, so
+  a resting thumb never steers by accident. BOOST stays a tap on its own chip.
 - The backend host comes from the landing field; port 8000 is assumed. There is
   no compiled-in URL.
 

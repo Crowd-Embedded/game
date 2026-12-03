@@ -50,6 +50,9 @@ let focal = 700;
 let latestWorld = null;
 let obstacles = [];
 let powerups = [];
+// Track width in Lanes. The server owns this (a Track is always six wide); the
+// display never derives it from the number of racers.
+let lanes = 6;
 let currentState = 'disconnected';
 let countdownInterval = null;
 let countdownHideTimeout = null;
@@ -288,6 +291,9 @@ function pushWorld(data) {
   if (Array.isArray(data.powerups)) {
     powerups = data.powerups;
   }
+  if (Number.isInteger(data.lanes) && data.lanes > 0) {
+    lanes = data.lanes;
+  }
 
   updateLegend(data.players || []);
 }
@@ -502,8 +508,8 @@ function drawGround() {
 
 /* ---------------- road ---------------- */
 
-function laneOf(index, count) {
-  return (index - (count - 1) / 2) * LANE_SPAN;
+function laneLateral(lane, count) {
+  return (lane - (count + 1) / 2) * LANE_SPAN;
 }
 
 function laneBoundaries(count) {
@@ -737,27 +743,33 @@ function drawFinishBursts() {
   });
 }
 
-function drawObstacle(ox, lateral) {
-  const trueDepth = ox - camera.x;
+function drawObstacle(obstacle) {
+  const trueDepth = obstacle.x - camera.x;
   if (trueDepth < NEAR_DEPTH || trueDepth > DRAW_DISTANCE) return;
   const alpha = depthFade(trueDepth);
-  const at = project(ox, lateral);
+  // A Wall covers two Lanes, so its box is centred between them and twice as wide.
+  const span = obstacle.span || 1;
+  const wall = span > 1;
+  const at = project(obstacle.x, laneLateral(obstacle.lane + (span - 1) / 2, lanes));
   if (at.depth < NEAR_DEPTH) return;
-  const w = 4.5 * at.scale;
-  const h = 3.5 * at.scale;
-  const topOffset = 1.5 * at.scale;
+  // Height is world pixels, so the box grows with the sprite as it nears the lens —
+  // and it is the same height the server collides against, so a racer that clears
+  // the drawing really has cleared the Obstacle.
+  const w = span * LANE_SPAN * at.scale * 0.86;
+  const h = (obstacle.height || 0) * at.scale;
   // shadow on the road
   worldCtx.fillStyle = `rgba(20, 24, 28, ${alpha * 0.28})`;
   worldCtx.fillRect(at.x - w * 0.55, at.y - 2, w * 1.1, 1.5 * at.scale);
   // front frame only (outline), no fill, so the road stays visible
   worldCtx.strokeStyle = `rgba(199, 157, 122, ${alpha * 0.95})`;
-  worldCtx.lineWidth = Math.max(1, 1.4 * at.scale);
+  worldCtx.lineWidth = Math.max(1, (wall ? 2.2 : 1.4) * at.scale);
   worldCtx.strokeRect(at.x - w / 2, at.y - h, w, h);
   // plank lines
   worldCtx.strokeStyle = `rgba(199, 157, 122, ${alpha * 0.6})`;
   worldCtx.lineWidth = Math.max(1, 1 * at.scale);
-  for (let i = 1; i <= 2; i += 1) {
-    const ly = at.y - h + (h / 3) * i;
+  const rows = wall ? 4 : 2;
+  for (let i = 1; i <= rows; i += 1) {
+    const ly = at.y - h + (h / (rows + 1)) * i;
     worldCtx.beginPath();
     worldCtx.moveTo(at.x - w / 2 + 1, ly);
     worldCtx.lineTo(at.x + w / 2 - 1, ly);
@@ -766,12 +778,9 @@ function drawObstacle(ox, lateral) {
 }
 
 function drawPowerups() {
-  powerups.forEach((lanePowerups, laneIndex) => {
-    const lateral = laneOf(laneIndex, powerups.length || 1);
-    (lanePowerups || []).forEach((pw) => {
-      if (pw.collected) return;
-      drawPowerup(pw.x, lateral);
-    });
+  powerups.forEach((pw) => {
+    if (pw.collected) return;
+    drawPowerup(pw.x, laneLateral(pw.lane, lanes));
   });
 }
 
@@ -807,8 +816,9 @@ function drawPowerup(ox, lateral) {
 
 
 
-function drawRacer(player, index, count, now, delta) {
-  const at = project(player.x || 0, laneOf(index, count));
+function drawRacer(player, index, now, delta) {
+  const lateral = laneLateral(player.lane || 1, lanes);
+  const at = project(player.x || 0, lateral);
   const radius = PLAYER_RADIUS * at.scale;
   if (player.eliminated) return;
   if (at.depth < NEAR_DEPTH * 0.6 || at.y - radius > VIEW.h * 1.08) return;
@@ -834,7 +844,7 @@ function drawRacer(player, index, count, now, delta) {
     for (let i = 3; i >= 1; i -= 1) {
       const ghost = project(
         (player.x || 0) - direction * i * PLAYER_RADIUS * 1.5,
-        laneOf(index, count)
+        lateral
       );
       if (ghost.depth < NEAR_DEPTH * 0.6) continue;
       worldCtx.beginPath();
@@ -966,8 +976,8 @@ function drawRacer(player, index, count, now, delta) {
   worldCtx.globalAlpha = 1;
 }
 
-function drawLeaderCrown(player, index, count) {
-  const at = project(player.x || 0, laneOf(index, count));
+function drawLeaderCrown(player) {
+  const at = project(player.x || 0, laneLateral(player.lane || 1, lanes));
   const radius = PLAYER_RADIUS * at.scale;
   if (at.depth < NEAR_DEPTH * 0.6) return;
   const size = Math.max(5, radius * 0.55);
@@ -984,9 +994,9 @@ function drawLeaderCrown(player, index, count) {
   worldCtx.stroke();
 }
 
-function drawSpeedLines(player, index, count, speedFactor) {
+function drawSpeedLines(player, speedFactor) {
   if (speedFactor < 0.45) return;
-  const at = project(player.x || 0, laneOf(index, count));
+  const at = project(player.x || 0, laneLateral(player.lane || 1, lanes));
   const radius = PLAYER_RADIUS * at.scale;
   if (at.depth < NEAR_DEPTH * 0.6) return;
   worldCtx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
@@ -1081,7 +1091,7 @@ function draw(world, now, dt) {
       finishedPrev.add(player.id);
       finishBursts.push({
         x: player.x || 0,
-        lateral: laneOf(index, players.length),
+        lateral: laneLateral(player.lane || 1, lanes),
         life: 900,
         maxLife: 900,
         color: player.color,
@@ -1106,11 +1116,8 @@ function draw(world, now, dt) {
   drawTrees(camera.x);
   drawGround();
   drawRoad();
-  drawMarkings(players.length);
-  obstacles.forEach((laneObstacles, laneIndex) => {
-    const lateral = laneOf(laneIndex, obstacles.length || 1);
-    (laneObstacles || []).forEach((ox) => drawObstacle(ox, lateral));
-  });
+  drawMarkings(lanes);
+  obstacles.forEach((obstacle) => drawObstacle(obstacle));
   drawPowerups();
   drawFinishBursts();
   drawStartLine();
@@ -1124,7 +1131,7 @@ function draw(world, now, dt) {
   order.forEach(({ player, index }) => {
     const before = prevX.get(player.id);
     const delta = before === undefined ? 0 : (player.x || 0) - before;
-    drawRacer(player, index, players.length, now, delta);
+    drawRacer(player, index, now, delta);
   });
 
   if (players.length > 1) {
@@ -1138,8 +1145,8 @@ function draw(world, now, dt) {
     if (leaderIndex >= 0) {
       const leader = players[leaderIndex];
       if ((leader.x || 0) > 4) {
-        drawLeaderCrown(leader, leaderIndex, players.length);
-        drawSpeedLines(leader, leaderIndex, players.length, speedFactor);
+        drawLeaderCrown(leader);
+        drawSpeedLines(leader, speedFactor);
       }
     }
   }

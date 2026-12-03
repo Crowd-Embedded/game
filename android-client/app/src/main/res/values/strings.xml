@@ -38,6 +38,7 @@
     <string name="surface_waiting_hint">The race starts when enough Players have joined.</string>
     <string name="surface_get_ready">GET READY</string>
     <string name="surface_jump">JUMP</string>
+    <string name="surface_lane_hint">Swipe ← → to change lane</string>
     <string name="surface_finished">FINISHED</string>
     <string name="surface_finished_body">You crossed the Finish Line.</string>
     <string name="surface_eliminated">ELIMINATED</string>

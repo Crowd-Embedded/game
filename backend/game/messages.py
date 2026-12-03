@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from game.config import CAMERA_DISTANCE, FINISH_X, MAX_PLAYERS, TRACK_LENGTH
+from game.config import CAMERA_DISTANCE, FINISH_X, LANES, MAX_PLAYERS, TRACK_LENGTH
 from game.gamestate import GameState
 
 if TYPE_CHECKING:
@@ -28,8 +28,8 @@ def countdown_started(time_remaining: int) -> dict:
 
 def game_started(
     time_remaining: int | None = None,
-    obstacles: list[list[int]] | None = None,
-    powerups: list[list[dict]] | None = None,
+    obstacles: list[dict] | None = None,
+    powerups: list[dict] | None = None,
 ) -> dict:
     msg = {"type": "game_started"}
     if time_remaining is not None:
@@ -75,14 +75,15 @@ def error(message: str) -> dict:
 
 def world(
     players: list[dict],
-    obstacles: list[list[int]] | None = None,
-    powerups: list[list[dict]] | None = None,
+    obstacles: list[dict] | None = None,
+    powerups: list[dict] | None = None,
 ) -> dict:
     msg = {
         "type": "world",
         "track_length": TRACK_LENGTH,
         "finish_x": FINISH_X,
         "catch_up_distance": CAMERA_DISTANCE,
+        "lanes": LANES,
         "players": players,
         "t": time.time(),
     }
