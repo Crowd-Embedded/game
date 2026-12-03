@@ -6,6 +6,10 @@ name: android
 # artifact URLs need a GitHub login, a release asset does not.
 on:
   pull_request:
+  # A merged branch was never built until this ran on main too, so a direct push
+  # could break the app with nothing to say so.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +34,13 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
+
+      # The Android SDK from android-nixpkgs is the slowest thing to fetch, so keep
+      # store paths between runs; without it every run re-downloads the SDK.
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('android-client/**/*.nix', 'android-client/flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
 
       # The wrapper downloads its own Gradle and every dependency on a cold run;
       # the Nix dev shell is the only way to get JDK 21, Gradle and SDK 37 here.
