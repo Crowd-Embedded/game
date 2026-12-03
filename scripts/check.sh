@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Full gate: lint, format, tests, and a syntax check of the spectator script.
-# CI runs this; run it yourself before handing work over.
+# Full gate for backend/ and frontend/: lint, format, tests, and a syntax check of
+# the spectator script. CI runs this; run it yourself before handing work over.
 #
-# It prefers the repo's venv, falls back to commands on PATH, then to nix, so it
-# works on a bare machine (this repo is developed on NixOS, where python3 and
-# node are often not on PATH at all).
+# The toolchain is pinned in requirements-dev.txt. Outside `nix develop` the pinned
+# ruff wheel is a generic Linux binary this system cannot start, and the gate refuses
+# rather than checking with whatever ruff is on PATH — a verdict from a different
+# ruff is a verdict about something else. The banner names the version in use.
+#
+# android-client/ is not covered here — a Kotlin change needs
+# `cd android-client && nix develop -c ./gradlew assembleDebug`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+SETUP="backend/.venv/bin/pip install -r requirements-dev.txt"
 
 pick() {
   for candidate in "$@"; do
@@ -17,29 +23,46 @@ pick() {
   done
 }
 
+refuse() {
+  echo "==> $1" >&2
+  echo "    $2" >&2
+  exit 1
+}
+
 RUFF=$(pick backend/.venv/bin/ruff ruff)
 PYTHON=$(pick backend/.venv/bin/python python3)
 
-run_ruff() {
-  if [ -n "$RUFF" ]; then "$RUFF" "$@"; else nix run nixpkgs#ruff -- "$@"; fi
-}
+[ -n "$RUFF" ] || refuse "ruff is not installed." \
+  "Run inside: nix develop   —   or: $SETUP"
+[ -n "$PYTHON" ] || refuse "no python3 found." "Run inside: nix develop"
 
-run_python() {
-  if [ -n "$PYTHON" ]; then "$PYTHON" "$@"; else nix run nixpkgs#python3 -- "$@"; fi
-}
+# Checked up front, because a missing pytest reads like a failing test run.
+if ! "$PYTHON" -c "import pytest" >/dev/null 2>&1; then
+  refuse "pytest is not installed for $PYTHON." "$SETUP"
+fi
 
-echo "==> ruff check"
-run_ruff check backend client
+# Namer and shamer: the version is pinned for a reason, so say which one is running.
+PINNED=$(sed -n 's/^ruff==\(.*\)$/\1/p' requirements-dev.txt | head -1)
+RUNNING=$("$RUFF" --version | awk '{print $2}')
+SUFFIX="ruff $RUNNING"
+if [ -n "$PINNED" ] && [ "$RUNNING" != "$PINNED" ]; then
+  SUFFIX="ruff $RUNNING, pinned $PINNED — a different ruff can reach a different verdict"
+fi
+
+echo "==> ruff check ($SUFFIX)"
+"$RUFF" check backend client
 
 echo "==> ruff format --check"
-run_ruff format --check backend client
+"$RUFF" format --check backend client
 
 echo "==> pytest"
-run_python -m pytest -q
+"$PYTHON" -m pytest -q
 
+echo "==> node --check frontend/app.js"
+# A skipped check still exits 0, so skipping this would let the gate report success
+# without verifying the spectator script at all.
 if command -v node >/dev/null 2>&1; then
-  echo "==> node --check frontend/app.js"
   node --check frontend/app.js
 else
-  echo "==> node --check skipped (node not on PATH; run inside: nix develop)"
+  nix run nixpkgs#nodejs -- --check frontend/app.js
 fi
