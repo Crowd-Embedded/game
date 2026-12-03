@@ -9,6 +9,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -37,14 +38,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -61,6 +65,7 @@ import com.crowdlunch.client.ui.theme.CrowdPalette
 import com.crowdlunch.client.ui.theme.LocalMotionEnabled
 import com.crowdlunch.client.ui.theme.PixelFamily
 import com.crowdlunch.client.ui.theme.PixelSizes
+import kotlin.math.abs
 
 /**
  * The game's voice. Short strings only: Press Start 2P has one weight, one
@@ -428,3 +433,54 @@ fun ProblemBlock(
         }
     }
 }
+
+/** Which way a thumb travelled across the action surface. */
+enum class SwipeDirection { UP, LEFT, RIGHT }
+
+/**
+ * Swipe control for the action surface: one Lane Change per left or right swipe, one
+ * Jump per upward swipe. A swipe only counts once it covers [threshold] and dominates
+ * the other axis two to one, so a thumb resting on the panel never steers the racer by
+ * accident — the Player steers by feel, without looking at the phone.
+ *
+ * Tapping still jumps (the surface keeps its own click handler); this only adds the
+ * gestures beside it.
+ */
+fun Modifier.laneSwipes(
+    enabled: Boolean,
+    onSwipe: (SwipeDirection) -> Unit,
+    threshold: Dp = 48.dp,
+): Modifier =
+    pointerInput(enabled, threshold) {
+        if (!enabled) return@pointerInput
+        val minPx = threshold.toPx()
+        var drag = Offset.Zero
+        var fired = false
+        detectDragGestures(
+            onDragStart = {
+                drag = Offset.Zero
+                fired = false
+            },
+            onDragEnd = { fired = false },
+            onDragCancel = { fired = false },
+        ) { change, amount ->
+            if (fired) return@detectDragGestures
+            drag += amount
+            change.consume()
+            if (drag.getDistance() < minPx) return@detectDragGestures
+            // One Lane per swipe: the first direction that dominates wins, and the
+            // rest of this gesture is ignored so a long drag cannot cross two Lanes.
+            val horizontal = abs(drag.x) >= abs(drag.y) * 2
+            val vertical = abs(drag.y) >= abs(drag.x) * 2
+            val direction = when {
+                horizontal && drag.x < 0 -> SwipeDirection.LEFT
+                horizontal && drag.x > 0 -> SwipeDirection.RIGHT
+                vertical && drag.y < 0 -> SwipeDirection.UP
+                else -> null
+            }
+            if (direction != null) {
+                fired = true
+                onSwipe(direction)
+            }
+        }
+    }

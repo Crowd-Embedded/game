@@ -217,6 +217,10 @@ class PlayerViewModel : ViewModel() {
 
     fun jump() = send("jump")
 
+    fun laneLeft() = send("left")
+
+    fun laneRight() = send("right")
+
     fun boost() {
         if (_state.value.boostCharges <= 0) return
         // Spend optimistically so a held thumb cannot double-send before the

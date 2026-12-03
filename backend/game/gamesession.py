@@ -11,13 +11,20 @@ from game import actions, messages
 from game.config import (
     CAMERA_DISTANCE,
     COUNTDOWN_SECONDS,
+    CRATE_HEIGHT,
     FINISH_X,
     GAME_DURATION_SECONDS,
     JUMP_GRAVITY,
     JUMP_VELOCITY,
+    LANES,
     MAX_PLAYERS,
+    OBSTACLE_CELLS_PER_1000,
+    OBSTACLE_MIN_GAP,
     OBSTACLE_SLOW_FACTOR,
     OBSTACLE_SLOW_SECONDS,
+    PACK_REACH,
+    PACK_SLOW_FACTOR,
+    PACK_SLOW_SECONDS,
     PLAYER_COLORS,
     PLAYER_SPEED,
     POWERUP_BOOST_DURATION,
@@ -27,11 +34,28 @@ from game.config import (
     START_X,
     TICK_INTERVAL,
     TICK_RATE,
+    WALL_HEIGHT,
+    WALL_SHARE,
     generate_name,
 )
 from game.gamestate import GameState
 from game.participant import ParticipantSet, Player, Spectator
 from game.states import STATES, StateBehavior
+
+
+def lane_order(lanes: int = LANES) -> list[int]:
+    """Lanes from the middle outwards: 3, 4, 2, 5, 1, 6 for six.
+
+    A small pack starts centred rather than hugging Lane 1, and starting Lanes stay a
+    function of join order (the order Players are walked when seats are carried).
+    """
+    middle = (lanes + 1) / 2
+    return sorted(range(1, lanes + 1), key=lambda lane: (abs(lane - middle), lane))
+
+
+def covers(obstacle: dict, lane: int) -> bool:
+    """Whether an Obstacle stands in this Lane."""
+    return obstacle["lane"] <= lane < obstacle["lane"] + obstacle["span"]
 
 
 class GameSession:
@@ -57,49 +81,76 @@ class GameSession:
         self.finished = asyncio.Event()
         self._winner: dict | None = None
         self._finishing: bool = False
-        self._obstacles: list[list[int]] = []
-        self._powerups: list[list[dict]] = []
+        self._obstacles: list[dict] = []
+        self._powerups: list[dict] = []
         self._result_seconds = result_seconds
         self._on_ended = on_ended
 
     def prepare_obstacles(self) -> None:
+        """Lay Crates and Walls along the Track, plus one boost per Lane per half.
+
+        Obstacles are a single event stream down the Track, not one stream per Lane: a
+        Wall spans two adjacent Lanes at one x, so Lanes cannot be placed in isolation.
+        Emitting one event at a time also makes "some Lane is always free" true by
+        construction, because nothing else can stand at that x.
+        """
         import random
 
-        # Placement is expressed per 1000 px of Track and scaled to its length,
-        # so a longer Track keeps the same rhythm of crates and powerups instead
-        # of leaving its far half empty.
         scale = FINISH_X / 1000
-        count = round(4 * scale)
-        lanes = max(1, self.player_count)
-        self._obstacles = []
-        for _ in range(lanes):
-            positions: set[int] = set()
-            attempts = 0
-            while len(positions) < count and attempts < 400:
-                attempts += 1
-                x = random.randint(100, FINISH_X - 100)
-                if all(abs(x - p) >= 60 for p in positions):
-                    positions.add(x)
-            self._obstacles.append(sorted(positions))
+        cells = round(OBSTACLE_CELLS_PER_1000 * scale)
+        walls = round(cells * WALL_SHARE / 2)
+        kinds = ["wall"] * walls + ["crate"] * (cells - 2 * walls)
 
-        # One boost powerup per lane on each half of the track.
-        halfway = FINISH_X // 2
-        self._powerups = []
-        for _ in range(lanes):
-            self._powerups.append(
-                [
-                    {"type": "boost", "x": random.randint(120, halfway - 20)},
-                    {"type": "boost", "x": random.randint(halfway + 20, FINISH_X - 20)},
-                ]
+        first, last = 100, FINISH_X - 100
+        span = max(0, last - first)
+        # One event per step, and never two within OBSTACLE_MIN_GAP of each other.
+        step = span / max(1, len(kinds))
+        if step and step < OBSTACLE_MIN_GAP:
+            kinds = kinds[: max(1, int(span // OBSTACLE_MIN_GAP) + 1)]
+            step = span / len(kinds)
+        random.shuffle(kinds)
+
+        self._obstacles = []
+        jitter = max(0.0, (step - OBSTACLE_MIN_GAP) / 2 - 1)
+        for i, kind in enumerate(kinds):
+            crate = kind == "crate"
+            x = first + i * step + random.uniform(-jitter, jitter)
+            lane = random.randint(1, LANES if crate else LANES - 1)
+            self._obstacles.append(
+                {
+                    "id": i,
+                    "kind": kind,
+                    "x": int(round(min(last, max(first, x)))),
+                    "lane": lane,
+                    "span": 1 if crate else 2,
+                    "height": CRATE_HEIGHT if crate else WALL_HEIGHT,
+                }
             )
 
+        # One boost powerup per Lane on each half of the track.
+        halfway = FINISH_X // 2
+        self._powerups = []
+        for lane in range(1, LANES + 1):
+            for x in (
+                random.randint(120, halfway - 20),
+                random.randint(halfway + 20, FINISH_X - 20),
+            ):
+                self._powerups.append(
+                    {
+                        "id": len(self._powerups),
+                        "type": "boost",
+                        "x": x,
+                        "lane": lane,
+                    }
+                )
+
     @property
-    def obstacles(self) -> list[list[int]]:
+    def obstacles(self) -> list[dict]:
         return self._obstacles
 
     @property
-    def powerups(self) -> list[list[dict]]:
-        return [[p for p in lane if not p.get("collected")] for lane in self._powerups]
+    def powerups(self) -> list[dict]:
+        return [p for p in self._powerups if not p.get("collected")]
 
     @property
     def state(self) -> GameState:
@@ -181,7 +232,17 @@ class GameSession:
             color = PLAYER_COLORS[len(self._players) % len(PLAYER_COLORS)]
         if not name:
             name = generate_name()
-        return self._players.add(client_id, color=color, name=name)
+        return self._players.add(
+            client_id, color=color, name=name, lane=self._free_lane()
+        )
+
+    def _free_lane(self) -> int:
+        """The next unheld Lane, middle first, so a small pack starts centred."""
+        held = {player.lane for player in self._players}
+        for lane in lane_order():
+            if lane not in held:
+                return lane
+        return 1
 
     def remove_player(self, client_id: str):
         self._players.remove(client_id)
@@ -211,6 +272,7 @@ class GameSession:
                     "name": getattr(player, "name", ""),
                     "x": player.x,
                     "y": player.y,
+                    "lane": player.lane,
                     "color": player.color,
                     "finished": getattr(player, "finished", False),
                     "eliminated": getattr(player, "eliminated", False),
@@ -230,8 +292,6 @@ class GameSession:
         player = self._players.get(client_id)
         if player is None or player.finished or player.eliminated:
             return
-        if not actions.is_jump(action) and action != "boost":
-            return
         if action == "boost":
             if player.powerups.get("boost", 0) <= 0:
                 return
@@ -239,6 +299,12 @@ class GameSession:
                 return  # already boosting
             player.powerups["boost"] -= 1
             player.boost_timer = POWERUP_BOOST_DURATION
+            return
+        target = actions.lane_step(player.lane, action, LANES)
+        if target is not None:
+            player.move_lane(target)
+            return
+        if not actions.is_jump(action):
             return
         if player.y > 0 or player.vy > 0:
             return  # already in the air; a jump cannot stack
@@ -357,7 +423,7 @@ class GameSession:
             )
 
     def _step_players(self, dt: float) -> list[Player]:
-        for lane, player in enumerate(self._players):
+        for player in self._players:
             if player.eliminated:
                 continue
             if player.finished:
@@ -368,8 +434,10 @@ class GameSession:
                     speed *= POWERUP_BOOST_FACTOR
                     player.boost_timer = max(0.0, player.boost_timer - dt)
                 if player.slow_timer > 0:
-                    speed *= OBSTACLE_SLOW_FACTOR
+                    speed *= player.slow_factor
                     player.slow_timer = max(0.0, player.slow_timer - dt)
+                    if player.slow_timer == 0:
+                        player.slow_factor = 1.0
                 x, _ = actions.moved(
                     player.position,
                     actions.AUTO_RUN,
@@ -383,6 +451,8 @@ class GameSession:
             # Tick down any active slow effect.
             if player.slow_timer > 0:
                 player.slow_timer = max(0.0, player.slow_timer - dt)
+                if player.slow_timer == 0:
+                    player.slow_factor = 1.0
             # Tick down any active boost effect.
             if player.boost_timer > 0:
                 player.boost_timer = max(0.0, player.boost_timer - dt)
@@ -390,7 +460,7 @@ class GameSession:
             if player.boost_timer > 0:
                 speed *= POWERUP_BOOST_FACTOR
             if player.slow_timer > 0:
-                speed *= OBSTACLE_SLOW_FACTOR
+                speed *= player.slow_factor
             old_x = player.x
             x, _ = actions.moved(
                 player.position,
@@ -400,27 +470,27 @@ class GameSession:
                 START_X,
                 FINISH_X,
             )
-            # Obstacle collision: crossing a crate in this lane while
-            # grounded slows you down; jumping over it is free.
-            lane_obstacles = (
-                self._obstacles[lane] if lane < len(self._obstacles) else []
-            )
-            grounded = player.y <= 2.0
-            for i, ox in enumerate(lane_obstacles):
-                if i in player.hit_obstacles:
+            # Obstacle collision: an Obstacle in this Lane slows a racer who crosses it
+            # at or below its height, so a Crate is jumped and a Wall never is.
+            for obstacle in self._obstacles:
+                if obstacle["id"] in player.hit_obstacles:
                     continue
+                if not covers(obstacle, player.lane):
+                    continue
+                ox = obstacle["x"]
                 if old_x < ox <= x or (x >= ox and old_x < ox):
-                    player.hit_obstacles.add(i)
-                    if grounded:
-                        player.slow_timer = OBSTACLE_SLOW_SECONDS
+                    player.hit_obstacles.add(obstacle["id"])
+                    if player.y < obstacle["height"]:
+                        player.apply_slow(OBSTACLE_SLOW_FACTOR, OBSTACLE_SLOW_SECONDS)
             # Powerup pickup: crossing a powerup in this lane grants a charge.
-            lane_powerups = self._powerups[lane] if lane < len(self._powerups) else []
-            for i, pw in enumerate(lane_powerups):
-                if i in player.hit_powerups:
+            for pw in self._powerups:
+                if pw["id"] in player.hit_powerups:
+                    continue
+                if pw["lane"] != player.lane:
                     continue
                 ox = pw["x"]
                 if old_x < ox <= x or (x >= ox and old_x < ox):
-                    player.hit_powerups.add(i)
+                    player.hit_powerups.add(pw["id"])
                     ptype = pw["type"]
                     player.powerups[ptype] = player.powerups.get(ptype, 0) + 1
                     # Mark collected so the display removes it.
@@ -435,6 +505,7 @@ class GameSession:
                         "name": player.name,
                         "color": player.color,
                     }
+        self._resolve_pack_collisions()
         # End the race once the winner is on the ground past the finish line.
         if self._winner is not None and not self._finishing:
             winner = self._players.get(self._winner["id"])
@@ -447,6 +518,51 @@ class GameSession:
                 self._finishing = True
                 asyncio.create_task(self._finish_race())
         return [] if self._winner is not None else self._drop_laggards()
+
+    def _resolve_pack_collisions(self) -> None:
+        """Two racers in one Lane: slow both, then split them across the two Lanes.
+
+        The Lane the mover came from counts as one of the two, so a Lane Change can be
+        thrown back. Running after movement means the pair really is at the same x, and
+        the split always leaves the Lane exclusive again — a third racer in the target
+        Lane simply collides on the next tick.
+        """
+        racers = [p for p in self._players if not p.eliminated and not p.finished]
+        for i, first in enumerate(racers):
+            for second in racers[i + 1 :]:
+                if first.lane != second.lane:
+                    continue
+                if abs(first.x - second.x) > PACK_REACH:
+                    continue
+                self._scramble(first, second)
+
+    def _scramble(self, first: Player, second: Player) -> None:
+        import random
+
+        lane = first.lane
+        for racer in (first, second):
+            racer.apply_slow(PACK_SLOW_FACTOR, PACK_SLOW_SECONDS)
+        origin = first.lane_from
+        if origin is None or origin == lane:
+            origin = second.lane_from
+        if origin is None or origin == lane:
+            origin = self._spare_lane(lane)
+        if origin is None:
+            return  # the Track is full; try again next tick
+        keep, send = (first, second) if random.random() < 0.5 else (second, first)
+        keep.lane, keep.lane_from = lane, None
+        send.lane, send.lane_from = origin, lane
+
+    def _spare_lane(self, lane: int) -> int | None:
+        """A Lane nobody holds, hugging the one being vacated when possible."""
+        held = {p.lane for p in self._players if not p.eliminated}
+        for candidate in (lane - 1, lane + 1):
+            if 1 <= candidate <= LANES and candidate not in held:
+                return candidate
+        for candidate in lane_order():
+            if candidate != lane and candidate not in held:
+                return candidate
+        return None
 
     def _stepped_height(self, player: Player, dt: float) -> float:
         """Integrate one tick of jump physics; 0 is the ground."""
