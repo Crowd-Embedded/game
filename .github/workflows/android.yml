@@ -41,8 +41,21 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('android-client/gradle/wrapper/gradle-wrapper.properties', 'android-client/**/*.gradle.kts') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # Cold dependency resolution occasionally fails to reach the plugin repos
+      # from a hosted runner (it did on this workflow's first run, and the same
+      # build passed on retry); one retry turns a red build into a slow green one.
       - name: Build the debug APK
-        run: nix develop -c ./gradlew assembleDebug --console=plain
+        run: |
+          set -euo pipefail
+          for attempt in 1 2; do
+            if nix develop -c ./gradlew assembleDebug --console=plain; then
+              exit 0
+            fi
+            echo "build attempt $attempt failed; retrying" >&2
+            sleep 15
+          done
+          echo "the build failed twice" >&2
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
