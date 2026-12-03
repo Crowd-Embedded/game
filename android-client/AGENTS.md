@@ -4,6 +4,9 @@
 
 - Build: `nix develop -c ./gradlew assembleDebug`
 - Install on a device: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+- CI builds the APK on every pull request (`.github/workflows/android.yml`) with the
+  same `nix develop` command, uploads it as an artifact, and attaches it to an
+  `apk-pr-<number>` release so the PR carries a download link that needs no login.
 - The dev shell provides JDK 21, Gradle 9 and Android SDK 37, and sets
   `JAVA_HOME`/`ANDROID_HOME`; do not install those globally.
 - The emulator and Android Studio are deliberately not in the dev shell.
