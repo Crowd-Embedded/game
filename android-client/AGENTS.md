@@ -30,7 +30,13 @@
 - While a race is live the action surface is a gesture pad: tap jumps, swipe up
   jumps, swipe left/right steps one Lane (the input is `"left"` / `"right"`).
   A swipe needs 48 dp of travel and must dominate the other axis two to one, so
-  a resting thumb never steers by accident. BOOST stays a tap on its own chip.
+  a resting thumb never steers by accident.
+- Carried powerups are a rail of buttons docked under the surface, never inside
+  it, because inside means a thumb that misses opens the jump instead. A swipe
+  down spends the powerup when exactly one type is held; with two types the rail
+  is the way to choose. `powerupStyles()` in `ui/Components.kt` is the one table
+  a new type needs on this side, beside its name in the backend's
+  `POWERUP_TYPES`.
 - The backend host comes from the landing field; port 8000 is assumed. There is
   no compiled-in URL.
 

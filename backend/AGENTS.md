@@ -32,6 +32,7 @@
 - A Lane Change steps exactly one Lane, instantly, at no speed cost, and is allowed mid-jump. Stepping off either end is ignored rather than wrapped
 - Jumping is vertical only: `JUMP_VELOCITY` up, `JUMP_GRAVITY` down, no stacking mid-air. The apex sits between `CRATE_HEIGHT` and `WALL_HEIGHT` (ADR-0002), so a jump clears a Crate and never a Wall; it adds no speed of its own
 - Every Obstacle carries a height and collides only when a racer crosses it at or below that height. Obstacles slow (`OBSTACLE_SLOW_FACTOR` for `OBSTACLE_SLOW_SECONDS`); a boost powerup multiplies speed for `POWERUP_BOOST_DURATION`. They are laid out as one event stream down the Track at `OBSTACLE_CELLS_PER_1000` lane-cells per 1000 px — a Crate spends one cell, a Wall two — with `OBSTACLE_MIN_GAP` between events, so no x is ever fully blocked
+- A powerup is spent by sending its type name as the action (`"boost"`). `game/powerups.py` holds the effect table keyed by type and `POWERUP_TYPES` is the source of truth for which types exist; a test asserts the two agree, and an effect returns False when the charge cannot be spent yet (a boost is refused while one is running)
 - Two racers in one Lane within `PACK_REACH` have a Pack Collision: both slow for `PACK_SLOW_SECONDS`, then a coin flip splits them between the Lane they are in and the one the mover came from, so a Lane Change can be thrown back. A third racer in the target Lane collides on the next tick
 - 60 Hz fixed timestep (`TICK_RATE`), world snapshots broadcast at 30 Hz (`SNAPSHOT_RATE`, an exact tick multiple)
 - The chase camera is also the kill line: any player more than `CAMERA_DISTANCE` behind the leader is eliminated — frozen, ignored by `apply_action`, and flagged `eliminated` in `players_state()`, announced with `player_eliminated`. An eliminated racer vacates its Lane, so it never blocks as an invisible Wall
@@ -43,6 +44,7 @@
 
 - `game/config.py` — tunables (speed, track length, rates, names, colours)
 - `game/gamesession.py` — tick loop, movement, finish detection, broadcast
+- `game/powerups.py` — the effect each powerup type has when its charge is spent
 - `game/states.py` — WAITING / COUNTDOWN / PLAYING behaviour
 - `game/roster.py` — Player Seats (name, colour, next-race opt-in) that outlive a session
 - `game/gamemanager.py` — session rotation, the result window, carrying opted-in seats

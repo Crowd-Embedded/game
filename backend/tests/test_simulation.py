@@ -12,12 +12,14 @@ from game.config import (
     OBSTACLE_MIN_GAP,
     PACK_SLOW_SECONDS,
     PLAYER_SPEED,
+    POWERUP_TYPES,
     TRACK_LENGTH,
     WALL_HEIGHT,
     jump_apex,
 )
 from game.gamesession import GameSession, covers, lane_order
 from game.gamestate import GameState
+from game.powerups import POWERUP_EFFECTS
 
 
 def make_session(players: int) -> GameSession:
@@ -167,3 +169,34 @@ def test_world_carries_the_whole_track_geometry():
 def test_world_carries_each_racers_lane():
     session = make_session(2)
     assert {player["lane"] for player in session.players_state()} == {3, 4}
+
+
+def test_every_powerup_type_has_an_effect():
+    # `world` reports counts for exactly the types a client can spend, so the two
+    # registries must not drift apart.
+    assert set(POWERUP_EFFECTS) == set(POWERUP_TYPES)
+
+
+def test_a_boost_charge_is_spent_once_and_refused_while_boosting():
+    session = make_session(1)
+    session._state = GameState.PLAYING
+    player = next(iter(session.players))
+    player.powerups["boost"] = 1
+
+    asyncio.run(session.apply_action(player.participant_id, "boost"))
+    assert player.powerups["boost"] == 0
+    assert player.boost_timer > 0
+
+    # A fresh charge cannot be spent while the first boost is still running.
+    player.powerups["boost"] = 1
+    asyncio.run(session.apply_action(player.participant_id, "boost"))
+    assert player.powerups["boost"] == 1
+
+
+def test_a_powerup_action_needs_a_charge():
+    session = make_session(1)
+    session._state = GameState.PLAYING
+    player = next(iter(session.players))
+
+    asyncio.run(session.apply_action(player.participant_id, "boost"))
+    assert player.boost_timer == 0

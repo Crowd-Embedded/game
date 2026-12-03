@@ -27,7 +27,6 @@ from game.config import (
     PACK_SLOW_SECONDS,
     PLAYER_COLORS,
     PLAYER_SPEED,
-    POWERUP_BOOST_DURATION,
     POWERUP_BOOST_FACTOR,
     RESULT_SECONDS,
     SNAPSHOT_RATE,
@@ -40,6 +39,7 @@ from game.config import (
 )
 from game.gamestate import GameState
 from game.participant import ParticipantSet, Player, Spectator
+from game.powerups import POWERUP_EFFECTS
 from game.states import STATES, StateBehavior
 
 
@@ -292,13 +292,12 @@ class GameSession:
         player = self._players.get(client_id)
         if player is None or player.finished or player.eliminated:
             return
-        if action == "boost":
-            if player.powerups.get("boost", 0) <= 0:
+        effect = POWERUP_EFFECTS.get(action)
+        if effect is not None:
+            if player.powerups.get(action, 0) <= 0:
                 return
-            if player.boost_timer > 0:
-                return  # already boosting
-            player.powerups["boost"] -= 1
-            player.boost_timer = POWERUP_BOOST_DURATION
+            if effect(player):
+                player.powerups[action] -= 1
             return
         target = actions.lane_step(player.lane, action, LANES)
         if target is not None:

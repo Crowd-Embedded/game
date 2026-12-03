@@ -75,7 +75,7 @@ data class PlayerUiState(
     val playerCount: Int? = null,
     val maxPlayers: Int? = null,
     val countdown: Int = 0,
-    val boostCharges: Int = 0,
+    val powerups: Map<String, Int> = emptyMap(),
     val winnerName: String? = null,
     val nextRaceIn: Int = 0,
     val readyCount: Int = 0,
@@ -162,7 +162,7 @@ class PlayerViewModel : ViewModel() {
                 playerCount = null,
                 maxPlayers = null,
                 countdown = 0,
-                boostCharges = 0,
+                powerups = emptyMap(),
                 winnerName = null,
                 nextRaceIn = 0,
                 readyCount = 0,
@@ -189,7 +189,7 @@ class PlayerViewModel : ViewModel() {
                 code = null,
                 playerCount = null,
                 countdown = 0,
-                boostCharges = 0,
+                powerups = emptyMap(),
                 winnerName = null,
                 nextRaceIn = 0,
                 readyCount = 0,
@@ -221,12 +221,35 @@ class PlayerViewModel : ViewModel() {
 
     fun laneRight() = send("right")
 
-    fun boost() {
-        if (_state.value.boostCharges <= 0) return
+    /**
+     * Spend one charge of a carried powerup. The type string is both the key in
+     * `world.players[].powerups` and the action the server expects.
+     */
+    fun usePowerup(type: String) {
+        val snapshot = _state.value
+        if (!snapshot.canAct || (snapshot.powerups[type] ?: 0) <= 0) return
         // Spend optimistically so a held thumb cannot double-send before the
         // next world snapshot arrives with the real count.
-        _state.update { it.copy(boostCharges = (it.boostCharges - 1).coerceAtLeast(0)) }
-        send("boost")
+        _state.update { state ->
+            val left = (state.powerups[type] ?: 0) - 1
+            state.copy(
+                powerups = if (left <= 0) {
+                    state.powerups - type
+                } else {
+                    state.powerups + (type to left)
+                },
+            )
+        }
+        sendAction(type)
+    }
+
+    /**
+     * The swipe-down shortcut: spend the powerup when exactly one type is carried.
+     * With two types carried the gesture is ambiguous, so it does nothing and the
+     * rail below the surface is the way to choose.
+     */
+    fun useOnlyPowerup() {
+        _state.value.powerups.keys.singleOrNull()?.let { usePowerup(it) }
     }
 
     private fun send(action: String) {
@@ -338,7 +361,7 @@ class PlayerViewModel : ViewModel() {
                 banner = Banner.FindingCode,
                 problem = null,
                 me = PlayerStatus.RACING,
-                boostCharges = 0,
+                powerups = emptyMap(),
                 winnerName = null,
                 countdown = 0,
                 nextRaceIn = 0,
@@ -442,7 +465,7 @@ class PlayerViewModel : ViewModel() {
                                 phase = GamePhase.ENDED,
                                 winnerName = winner,
                                 countdown = 0,
-                                boostCharges = 0,
+                                powerups = emptyMap(),
                                 nextRaceIn = message.optInt("next_race_in", 0),
                                 readyCount = 0,
                                 readySent = false,
@@ -504,7 +527,7 @@ class PlayerViewModel : ViewModel() {
                 maxPlayers = message.optInt("max_players", current.maxPlayers ?: 0)
                     .takeIf { it > 0 } ?: current.maxPlayers,
                 me = if (newSession) PlayerStatus.RACING else current.me,
-                boostCharges = if (newSession) 0 else current.boostCharges,
+                powerups = if (newSession) emptyMap() else current.powerups,
                 winnerName = if (newSession) null else current.winnerName,
                 countdown = if (newSession) 0 else current.countdown,
                 nextRaceIn = if (newSession) 0 else current.nextRaceIn,
@@ -520,7 +543,7 @@ class PlayerViewModel : ViewModel() {
     private fun readWorld(message: JSONObject, clientId: String) {
         val players = message.optJSONArray("players") ?: return
         var status: PlayerStatus? = null
-        var boost = 0
+        var carried: Map<String, Int> = emptyMap()
         for (index in 0 until players.length()) {
             val player = players.optJSONObject(index) ?: continue
             if (player.optString("id") != clientId) continue
@@ -529,16 +552,27 @@ class PlayerViewModel : ViewModel() {
                 player.optBoolean("eliminated") -> PlayerStatus.ELIMINATED
                 else -> PlayerStatus.RACING
             }
-            boost = player.optJSONObject("powerups")?.optInt("boost", 0) ?: 0
+            carried = powerupsOf(player.optJSONObject("powerups"))
         }
         val resolved = status ?: return
         _state.update {
             it.copy(
                 me = resolved,
-                boostCharges = boost,
+                powerups = carried,
                 playerCount = players.length(),
             )
         }
+    }
+
+    /** `powerups` is `{type: count}`; carry every type, not just the ones we know. */
+    private fun powerupsOf(json: JSONObject?): Map<String, Int> {
+        if (json == null) return emptyMap()
+        val carried = mutableMapOf<String, Int>()
+        for (type in json.keys()) {
+            val count = json.optInt(type, 0)
+            if (count > 0) carried[type] = count
+        }
+        return carried
     }
 
     // ---- HTTP -------------------------------------------------------------
