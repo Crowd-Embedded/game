@@ -1,0 +1,106 @@
+name: android
+
+# Builds the debug APK on every pull request, so a tester can install a branch
+# without a local Android toolchain. The APK is uploaded as an artifact and, for
+# branches in this repo, attached to a per-PR release and linked in a comment —
+# artifact URLs need a GitHub login, a release asset does not.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write # publish the APK as a release asset
+  pull-requests: write # comment the download link
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android-client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # The wrapper downloads its own Gradle and every dependency on a cold run;
+      # the Nix dev shell is the only way to get JDK 21, Gradle and SDK 37 here.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android-client/gradle/wrapper/gradle-wrapper.properties', 'android-client/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Build the debug APK
+        run: nix develop -c ./gradlew assembleDebug --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android-client/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # A fork's GITHUB_TOKEN is read-only, so only branches in this repo can
+      # publish. The branch still builds and still uploads the artifact.
+      - name: Publish the APK as a release asset
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: apk-pr-${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --prerelease \
+              --target "$SHA" \
+              --title "APK for PR #${{ github.event.pull_request.number }}" \
+              --notes "Debug APK built from $SHA. Every push to the PR replaces this asset."
+          fi
+          gh release upload "$TAG" android-client/app/build/outputs/apk/debug/app-debug.apk --clobber
+
+      - name: Link the APK in the pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '<!-- apk-download -->';
+            const { owner, repo } = context.repo;
+            const pr = context.issue.number;
+            const sha = context.payload.pull_request.head.sha;
+            const url =
+              `https://github.com/${owner}/${repo}/releases/download/apk-pr-${pr}/app-debug.apk`;
+            const body = [
+              marker,
+              `**Debug APK:** [app-debug.apk](${url})`,
+              '',
+              'Install with `adb install -r app-debug.apk`. Built from ' +
+                `\`${sha.slice(0, 7)}\`; every push to this branch replaces the file.`,
+            ].join('\n');
+
+            // One comment, updated in place, so a busy PR keeps one download link.
+            const { data: comments } = await github.rest.issues.listComments({
+              owner, repo, issue_number: pr,
+            });
+            const existing = comments.find((c) => c.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner, repo, comment_id: existing.id, body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: pr, body,
+              });
+            }
