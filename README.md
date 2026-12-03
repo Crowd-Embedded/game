@@ -56,6 +56,6 @@ and `node` are not on `PATH`, run `nix develop` first.
 
 ## How it works
 
-A Game Session cycles through WAITING → COUNTDOWN → PLAYING → ENDED. Players join with a 4-letter Game Code fetched via HTTP and race left-to-right along a Track; anyone more than the camera distance behind the leader is eliminated. A race ends when a Player reaches the Finish Line, when only one Player is left, or at the time limit. The winner is shown for a few seconds, during which each Player is asked whether to race again. Players who opt in keep their seat — same color, name and socket — and are carried straight into the next session; Players who do not are released when the new code is generated. Spectators keep one socket and follow the rotation, so the display never has to reconnect.
+A Game Session cycles through WAITING → COUNTDOWN → PLAYING → ENDED. Players join with a 4-letter Game Code fetched via HTTP and race left-to-right along a six-lane Track, jumping Crates and changing lanes around Walls nobody can jump; anyone more than the camera distance behind the leader is eliminated. A race ends when a Player reaches the Finish Line, when only one Player is left, or at the time limit. The winner is shown for a few seconds, during which each Player is asked whether to race again. Players who opt in keep their seat — same color, name and socket — and are carried straight into the next session; Players who do not are released when the new code is generated. Spectators keep one socket and follow the rotation, so the display never has to reconnect.
 
-See [`CONTEXT.md`](CONTEXT.md) for the domain glossary.
+See [`GLOSSARY.md`](GLOSSARY.md) for the domain glossary.

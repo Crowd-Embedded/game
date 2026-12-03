@@ -46,4 +46,18 @@ cd android-client && nix develop -c ./gradlew assembleDebug
 
 ## Domain language
 
-See [`CONTEXT.md`](CONTEXT.md) for exact term definitions. Key terms: Game Session, Track, Finish Line, Player, Spectator, Game State, Game Code, Game Lifecycle.
+See [`GLOSSARY.md`](GLOSSARY.md) for exact term definitions. Key terms: Game Session, Track, Lane, Finish Line, Player, Spectator, Game State, Game Code, Game Lifecycle.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues, driven by `gh` (via `nix-shell -p gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical roles, default label names. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
