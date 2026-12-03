@@ -37,8 +37,8 @@ Confirmed today:
 - Joining is automatic by default, and the Player can opt out of autojoin. With autojoin off, joining requires an explicit extra action (a join button), reachable from both the first screen and the main screen.
 - After a Game Session ends, the app offers the next race on the same seat: autojoin accepts automatically, and with autojoin off the Player taps Race again. A seat that misses the result window is released, and the next join starts fresh.
 - An opted-in Player keeps the same name, colour and WebSocket across the rotation; the result screen counts down to the next race and shows how many Players are ready.
-- During PLAYING, JUMP is the primary action; a swipe up also jumps and a swipe left or right changes Lane, so the Player can steer without looking at the phone. BOOST is offered only while the Player holds a boost powerup.
-- Actions are sent as `{"type":"action","action":"jump"}` (or `"left"`, `"right"`, `"boost"`) over `/api/v1/player/ws/{client_id}`; the app reads `world` snapshots for its own powerup state.
+- During PLAYING, JUMP is the primary action; a swipe up also jumps and a swipe left or right changes Lane, so the Player can steer without looking at the phone. Carried powerups sit in a rail under the surface, one button per type, and a swipe down spends the powerup when exactly one type is held.
+- Actions are sent as `{"type":"action","action":"jump"}` (or `"left"`, `"right"`, and a powerup's own type such as `"boost"`) over `/api/v1/player/ws/{client_id}`; the app reads `world` snapshots for its own powerup state.
 - Stop/disconnect returns the Player to the landing state.
 - Technical envelope: Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk 37, cleartext traffic allowed for LAN HTTP/WS, OkHttp + coroutines.
 

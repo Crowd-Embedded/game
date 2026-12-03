@@ -357,22 +357,24 @@ private fun ControllerScreen(state: PlayerUiState, viewModel: PlayerViewModel) {
                                 SwipeDirection.LEFT -> viewModel.laneLeft()
                                 SwipeDirection.RIGHT -> viewModel.laneRight()
                                 SwipeDirection.UP -> viewModel.jump()
+                                SwipeDirection.DOWN -> viewModel.useOnlyPowerup()
                             }
                         },
                     ),
             ) {
                 SurfaceContent(state, countLabel, viewModel::playAgain)
             }
+        }
 
-            if (state.canAct && state.boostCharges > 0) {
-                BoostChip(
-                    charges = state.boostCharges,
-                    onClick = viewModel::boost,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(14.dp),
-                )
-            }
+        // Docked outside the jump surface: a thumb that misses a powerup lands on
+        // dead space instead of jumping, and the rail sits where the thumb already is.
+        if (state.canAct && state.powerups.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            PowerupRail(
+                counts = state.powerups,
+                enabled = state.canAct,
+                onUse = viewModel::usePowerup,
+            )
         }
 
         Spacer(Modifier.height(10.dp))

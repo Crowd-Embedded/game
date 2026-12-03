@@ -38,7 +38,7 @@
     <string name="surface_waiting_hint">The race starts when enough Players have joined.</string>
     <string name="surface_get_ready">GET READY</string>
     <string name="surface_jump">JUMP</string>
-    <string name="surface_lane_hint">Swipe ← → to change lane</string>
+    <string name="surface_lane_hint">Swipe ← → for lanes · ↓ for powerups</string>
     <string name="surface_finished">FINISHED</string>
     <string name="surface_finished_body">You crossed the Finish Line.</string>
     <string name="surface_eliminated">ELIMINATED</string>
@@ -55,7 +55,7 @@
     <string name="surface_ready_confirmed">You\'re in for the next race.</string>
 
     <string name="boost">BOOST</string>
-    <string name="boost_count">BOOST ×%1$d</string>
+    <string name="powerup_count">%1$s ×%2$d</string>
 
     <!-- Banners -->
     <string name="banner_finding_code">Finding the Game Code</string>

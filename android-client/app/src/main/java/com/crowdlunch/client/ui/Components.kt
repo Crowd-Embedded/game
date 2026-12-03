@@ -295,35 +295,88 @@ fun ActionSurface(
     }
 }
 
-/** Boost only exists while a charge is held, so it floats instead of shifting the Jump surface. */
+/**
+ * A carried powerup type's presentation, and the action name the server expects.
+ * [label] is a string resource; the count is appended by the rail.
+ */
+data class PowerupStyle(
+    val label: Int,
+    val container: Color,
+    val content: Color,
+)
+
+/** The order the rail lays types out in, so a button does not move under a thumb. */
+val POWERUP_ORDER = listOf("boost")
+
+/**
+ * The one table a new powerup type has to be added to, beside its name in the
+ * server's `POWERUP_TYPES`. The rail needs no layout work: N carried types share
+ * the width.
+ */
 @Composable
-fun BoostChip(
-    charges: Int,
-    onClick: () -> Unit,
+fun powerupStyles(): Map<String, PowerupStyle> {
+    val scheme = MaterialTheme.colorScheme
+    return mapOf(
+        "boost" to PowerupStyle(
+            label = R.string.boost,
+            container = scheme.secondaryContainer,
+            content = scheme.onSecondaryContainer,
+        ),
+    )
+}
+
+/**
+ * The rail of powerups a Player is carrying, docked under the action surface rather
+ * than inside it: a thumb that misses a button lands on dead space instead of
+ * jumping, and the rail sits in the mirror position to the Jump surface rather than
+ * the far corner of the screen.
+ *
+ * Nothing is drawn while nothing is carried, so the surface stays one action.
+ */
+@Composable
+fun PowerupRail(
+    counts: Map<String, Int>,
+    enabled: Boolean,
+    onUse: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = MaterialTheme.shapes.small,
-        color = scheme.secondaryContainer,
-        contentColor = scheme.onSecondaryContainer,
+    if (counts.isEmpty()) return
+    val styles = powerupStyles()
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PixelText(
-                text = if (charges > 1) {
-                    stringResource(R.string.boost_count, charges)
-                } else {
-                    stringResource(R.string.boost)
-                },
-                fontSize = 11.sp,
-                color = scheme.onSecondaryContainer,
-                letterSpacing = 0.1.em,
-            )
+        POWERUP_ORDER.forEach { type ->
+            val count = counts[type] ?: 0
+            val style = styles[type]
+            if (count <= 0 || style == null) return@forEach
+            Surface(
+                onClick = { onUse(type) },
+                enabled = enabled,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 56.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = style.container,
+                contentColor = style.content,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    PixelText(
+                        text = if (count > 1) {
+                            stringResource(
+                                R.string.powerup_count,
+                                stringResource(style.label),
+                                count,
+                            )
+                        } else {
+                            stringResource(style.label)
+                        },
+                        fontSize = 11.sp,
+                        color = style.content,
+                        letterSpacing = 0.1.em,
+                    )
+                }
+            }
         }
     }
 }
@@ -435,7 +488,7 @@ fun ProblemBlock(
 }
 
 /** Which way a thumb travelled across the action surface. */
-enum class SwipeDirection { UP, LEFT, RIGHT }
+enum class SwipeDirection { UP, DOWN, LEFT, RIGHT }
 
 /**
  * Swipe control for the action surface: one Lane Change per left or right swipe, one
@@ -476,6 +529,7 @@ fun Modifier.laneSwipes(
                 horizontal && drag.x < 0 -> SwipeDirection.LEFT
                 horizontal && drag.x > 0 -> SwipeDirection.RIGHT
                 vertical && drag.y < 0 -> SwipeDirection.UP
+                vertical && drag.y > 0 -> SwipeDirection.DOWN
                 else -> null
             }
             if (direction != null) {
