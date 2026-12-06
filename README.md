@@ -24,8 +24,13 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -r requirement
 python main.py
 ```
 
-`docker compose up` also starts two scripted players (`client1`, `client2`) so a race
-starts on its own; watch them with `docker compose logs -f client1 client2`.
+`docker compose up` also starts six scripted players (the `client` service) so a race
+starts on its own; watch them with `docker compose logs -f client`. Set `CLIENT_COUNT` to
+run a different number, e.g. one bot when you want a free seat for the Android app:
+
+```bash
+CLIENT_COUNT=1 docker compose up --build
+```
 
 ### Manual
 

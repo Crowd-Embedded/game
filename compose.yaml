@@ -13,64 +13,20 @@ services:
     depends_on:
       - backend
 
-  # Six scripted players so a game starts on its own and perf can be read in the logs:
-  #   docker compose logs -f client1 client2 client3 client4 client5 client6
-  client1:
+  # Scripted players so a game starts on its own and perf can be read in the logs.
+  # CLIENT_COUNT picks how many run, so one bot leaves room for a real Player:
+  #   CLIENT_COUNT=1 docker compose up --build   # e.g. testing the Android app
+  #   docker compose logs -f client              # follows every bot
+  # Each bot offers a name from BOT_NAMES in client/main.py, so a full room reads
+  # Bolt, Dash, Zip, Nudge, Flash, Zoom. The server refuses a name another seat
+  # holds (409) and the bot tries the next one; PLAYER_NAME pins a bot's name.
+  client:
     build: ./client
     environment:
       BACKEND_URL: http://backend:8000/api/v1
-      PLAYER_NAME: Bolt
       ACTION_INTERVAL_SECONDS: "0.10"
       PLAYER_LOOP: "true"
-    depends_on:
-      - backend
-
-  client2:
-    build: ./client
-    environment:
-      BACKEND_URL: http://backend:8000/api/v1
-      PLAYER_NAME: Dash
-      ACTION_INTERVAL_SECONDS: "0.10"
-      PLAYER_LOOP: "true"
-    depends_on:
-      - backend
-
-  client3:
-    build: ./client
-    environment:
-      BACKEND_URL: http://backend:8000/api/v1
-      PLAYER_NAME: Zip
-      ACTION_INTERVAL_SECONDS: "0.10"
-      PLAYER_LOOP: "true"
-    depends_on:
-      - backend
-
-  client4:
-    build: ./client
-    environment:
-      BACKEND_URL: http://backend:8000/api/v1
-      PLAYER_NAME: Nudge
-      ACTION_INTERVAL_SECONDS: "0.10"
-      PLAYER_LOOP: "true"
-    depends_on:
-      - backend
-
-  client5:
-    build: ./client
-    environment:
-      BACKEND_URL: http://backend:8000/api/v1
-      PLAYER_NAME: Flash
-      ACTION_INTERVAL_SECONDS: "0.10"
-      PLAYER_LOOP: "true"
-    depends_on:
-      - backend
-
-  client6:
-    build: ./client
-    environment:
-      BACKEND_URL: http://backend:8000/api/v1
-      PLAYER_NAME: Zoom
-      ACTION_INTERVAL_SECONDS: "0.10"
-      PLAYER_LOOP: "true"
+    deploy:
+      replicas: ${CLIENT_COUNT:-6}
     depends_on:
       - backend
