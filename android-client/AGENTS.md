@@ -18,7 +18,9 @@
 - `PlayerViewModel` owns the HTTP join and the WebSocket; the UI reads one
   `StateFlow<PlayerUiState>` and sends intents back.
 - Join flow: `GET /api/v1/code`, `POST /api/v1/player/join` with
-  `{code, name[, client_id]}`, then `WS /api/v1/player/ws/{client_id}`.
+  `{code, name[, client_id]}`, then `WS /api/v1/player/ws/{client_id}`. The
+  name is required and must be free: a 409 comes back as `ProblemKind.NAME_TAKEN`
+  with no retry, because only the Player can pick a different name.
 - One WebSocket spans as many Game Sessions as the Player races. `game_ended`
   shows the result and the next-race prompt; autojoin answers `play_again`, and
   with autojoin off the Race again button does. `next_race_ready` updates the

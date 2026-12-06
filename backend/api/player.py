@@ -10,6 +10,7 @@ from game.gamemanager import GameManager
 from game.gamesession import GameSession
 from game.gamestate import GameState
 from game.messages import SessionSnapshot, player_init
+from game.roster import NameTaken
 
 router = APIRouter()
 
@@ -84,9 +85,15 @@ async def join(req: JoinRequest, manager: GameManager = Depends(get_manager)):
         if session.full():
             raise HTTPException(400, "Game is full")
     if seat is None:
-        seat = manager.open_seat(req.name)
+        try:
+            seat = manager.open_seat(req.name)
+        except NameTaken:
+            raise HTTPException(409, "That name is already taken") from None
     elif req.name:
-        seat.name = req.name
+        try:
+            manager.rename_seat(seat.client_id, req.name)
+        except NameTaken:
+            raise HTTPException(409, "That name is already taken") from None
 
     if not session.has_player(seat.client_id):
         await session.add_player(seat.client_id, name=seat.name, color=seat.color)

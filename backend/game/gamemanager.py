@@ -49,6 +49,9 @@ class GameManager:
     def open_seat(self, name: str | None = None) -> PlayerSeat:
         return self.roster.open(str(uuid.uuid4()), name)
 
+    def rename_seat(self, client_id: str, name: str | None) -> PlayerSeat | None:
+        return self.roster.rename(client_id, name)
+
     def ready_count(self, session: GameSession) -> int:
         return sum(
             1

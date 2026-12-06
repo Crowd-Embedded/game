@@ -171,7 +171,8 @@ private fun LandingScreen(state: PlayerUiState, viewModel: PlayerViewModel) {
                 onValueChange = viewModel::onNameChange,
                 label = { Text(stringResource(R.string.field_name)) },
                 placeholder = { Text(stringResource(R.string.field_name_placeholder)) },
-                isError = state.problem?.kind == ProblemKind.NAME_MISSING,
+                isError = state.problem?.kind in
+                    setOf(ProblemKind.NAME_MISSING, ProblemKind.NAME_TAKEN),
                 singleLine = true,
                 shape = MaterialTheme.shapes.small,
                 keyboardOptions = KeyboardOptions(

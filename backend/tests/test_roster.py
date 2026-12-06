@@ -1,11 +1,13 @@
 import asyncio
 
+import pytest
+
 from game import messages
 from game.gamemanager import GameManager
 from game.gamesession import GameSession
 from game.gamestate import GameState
 from game.messages import SessionSnapshot, player_init
-from game.roster import Roster
+from game.roster import NameTaken, Roster
 
 
 def test_seats_get_distinct_colours():
@@ -111,3 +113,65 @@ def test_player_init_names_the_session_for_a_carried_player():
     assert init[0]["type"] == "state"
     assert init[0]["code"] == "NEXT"
     assert init[0]["state"] == GameState.WAITING.value
+
+
+def test_generated_names_do_not_repeat():
+    # Bots leave the name to the backend, so the generator has to disambiguate
+    # itself: nobody is there to answer a refusal.
+    roster = Roster(name_source=lambda: "Racer")
+    assert roster.open("a").name == "Racer"
+    assert roster.open("b").name == "Racer2"
+
+
+def test_generated_name_skips_a_taken_one():
+    roster = Roster(name_source=lambda: "Racer")
+    roster.open("a", "Racer")
+    roster.open("b", "Racer2")
+    assert roster.open("c").name == "Racer3"
+
+
+def test_a_requested_name_that_is_taken_is_refused():
+    roster = Roster()
+    roster.open("a", "Bolt")
+    with pytest.raises(NameTaken):
+        roster.open("b", "Bolt")
+
+
+def test_names_are_unique_regardless_of_case():
+    # Two seats reading "Bolt" and "bolt" look like one Player on the display.
+    roster = Roster()
+    roster.open("a", "Bolt")
+    with pytest.raises(NameTaken):
+        roster.open("b", "  bolt ")
+
+
+def test_releasing_a_seat_frees_its_name():
+    roster = Roster()
+    roster.open("a", "Bolt")
+    roster.release("a")
+    assert roster.open("b", "Bolt").name == "Bolt"
+
+
+def test_a_seat_may_keep_its_own_name_while_resuming():
+    # A reconnect sends the name it already holds; that must not read as taken.
+    roster = Roster()
+    roster.open("a", "Bolt")
+    roster.open("b", "Dash")
+    assert roster.rename("a", "Bolt").name == "Bolt"
+    assert roster.rename("a", "bolt").name == "bolt"
+
+
+def test_renaming_onto_another_players_name_is_refused():
+    roster = Roster()
+    roster.open("a", "Bolt")
+    roster.open("b", "Dash")
+    with pytest.raises(NameTaken):
+        roster.rename("b", "Bolt")
+    assert roster.get("b").name == "Dash"
+
+
+def test_a_blank_requested_name_is_ignored():
+    # Nothing typed is not a name; the seat keeps (or is given) its own.
+    roster = Roster(name_source=lambda: "Racer")
+    assert roster.open("a", "   ").name == "Racer"
+    assert roster.rename("a", "  ").name == "Racer"

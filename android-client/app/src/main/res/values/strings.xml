@@ -79,6 +79,8 @@
     <string name="problem_in_progress_detail">You can join the next Game Session.</string>
     <string name="problem_expired_title">The Game Code changed</string>
     <string name="problem_expired_detail">A new Game Session started. Pick up the new code and try again.</string>
+    <string name="problem_name_taken_title">That name is already racing</string>
+    <string name="problem_name_taken_detail">Another Player got there first. Pick a different name and join again.</string>
     <string name="problem_refused_title">The game refused the join</string>
     <string name="problem_refused_detail">%1$s</string>
     <string name="problem_retry">Try again</string>

@@ -44,6 +44,7 @@ enum class ProblemKind {
     FULL,
     IN_PROGRESS,
     EXPIRED,
+    NAME_TAKEN,
     REFUSED,
 }
 
@@ -642,6 +643,13 @@ class PlayerViewModel : ViewModel() {
             detail.contains("expired") || detail.contains("invalid") -> SessionProblem(
                 Problem(ProblemKind.EXPIRED, action = ProblemAction.RETRY),
                 retry = true,
+            )
+
+            // The name is the Player's own choice, so a refusal waits for them
+            // rather than retrying the same name on a backoff loop.
+            detail.contains("taken") -> SessionProblem(
+                Problem(ProblemKind.NAME_TAKEN),
+                retry = false,
             )
 
             else -> SessionProblem(

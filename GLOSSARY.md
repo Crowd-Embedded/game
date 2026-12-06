@@ -53,7 +53,7 @@ A connected participant in a Game Session, identified by a client_id and linked 
 _Avoid_: User, client, member
 
 **Player Seat**:
-A Player's remembered identity — client_id, name and colour — owned by the Game Lifecycle instead of a Game Session. During the result window a Player opts in to the next race; an opted-in seat is rebuilt into the new Game Session with the same client_id and colour, and its WebSocket is carried over rather than closed.
+A Player's remembered identity — client_id, name and colour — owned by the Game Lifecycle instead of a Game Session. During the result window a Player opts in to the next race; an opted-in seat is rebuilt into the new Game Session with the same client_id and colour, and its WebSocket is carried over rather than closed. Names are unique across open seats: a name nobody asked for is generated (and suffixed if the pool repeats), while a requested name another seat holds is refused so the Player can pick again.
 _Avoid_: Account, profile, slot, user
 
 **Spectator**:

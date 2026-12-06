@@ -14,6 +14,10 @@ WS_BASE_URL = BASE_URL.replace("http://", "ws://").replace("https://", "wss://")
 PLAYER_NAME = os.environ.get("PLAYER_NAME") or None
 # Optional: resume a seat after a restart, keeping its colour and name.
 PLAYER_ID = os.environ.get("PLAYER_ID") or None
+# Without PLAYER_NAME a bot picks one of these, so a room full of bots reads as a
+# roster instead of SwiftFox/BrightWolf. The server refuses a name another seat
+# holds, so a clash just moves the bot on to the next name.
+BOT_NAMES = ("Bolt", "Dash", "Zip", "Nudge", "Flash", "Zoom")
 ACTION_INTERVAL_SECONDS = float(os.environ.get("ACTION_INTERVAL_SECONDS", "0.10"))
 JUMP_OPTIONS = (0.10, 0.20, 0.30)
 CURRENT_JUMP_CHANCE = 0.10
@@ -26,6 +30,10 @@ SNAPSHOT: dict = {}
 LANE_SCAN_AHEAD = 220.0  # world px of Track read ahead when deciding
 LANE_CLEARANCE = 30.0  # never step this close to another racer
 CRATE_DODGE_CHANCE = 0.20
+
+
+class NameTaken(Exception):
+    """The server refused a requested name because another seat holds it."""
 
 
 def _own(snapshot: dict, client_id: str) -> tuple[int, float] | tuple[None, float]:
@@ -118,15 +126,17 @@ async def send_inputs(ws, stats, client_id: str):
             HAS_BOOST = False
 
 
-async def join(http: httpx.AsyncClient, client_id: str | None):
+async def join(http: httpx.AsyncClient, client_id: str | None, name: str | None):
     code_resp = await http.get(f"{BASE_URL}/code")
     code = code_resp.json()["code"]
     payload = {"code": code}
-    if PLAYER_NAME:
-        payload["name"] = PLAYER_NAME
+    if name:
+        payload["name"] = name
     if client_id:
         payload["client_id"] = client_id
     join_resp = await http.post(f"{BASE_URL}/player/join", json=payload)
+    if join_resp.status_code == 409:
+        raise NameTaken(name or "")
     if join_resp.status_code != 200:
         raise RuntimeError(f"join failed ({join_resp.status_code}): {join_resp.text}")
     return join_resp.json()
@@ -278,19 +288,36 @@ async def play_socket(client_id: str):
 
 async def main():
     client_id = PLAYER_ID
+    # An explicit PLAYER_NAME is pinned; otherwise the bot shuffles BOT_NAMES and
+    # offers them one by one, letting the server name the seat once the list runs
+    # out. The name the server ends up with is kept for reconnects.
+    offered = ([PLAYER_NAME] if PLAYER_NAME else []) + random.sample(
+        BOT_NAMES, len(BOT_NAMES)
+    )
+    name = offered.pop(0)
     async with httpx.AsyncClient(timeout=10) as http:
         while True:
             failed = False
             released = False
             try:
-                data = await join(http, client_id)
+                data = await join(http, client_id, name)
                 client_id = data["client_id"]
+                name = data["name"]
                 print(
                     f"joined name={data.get('name')} color={data.get('color')} "
                     f"client_id={client_id} status={data['status']}",
                     flush=True,
                 )
                 released = await play_socket(client_id)
+            except NameTaken as taken:
+                # Another bot got there first: try the next name, and with the
+                # list dry let the server pick one.
+                name = offered.pop(0) if offered else None
+                next_try = (
+                    f"trying '{name}'" if name else "letting the server name the seat"
+                )
+                print(f"name '{taken}' is taken; {next_try}", flush=True)
+                continue
             except Exception as exc:  # noqa: BLE001 - keep the bot alive
                 print(f"error: {exc}", flush=True)
                 failed = True

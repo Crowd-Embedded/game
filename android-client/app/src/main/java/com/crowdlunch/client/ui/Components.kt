@@ -432,6 +432,7 @@ fun ProblemBlock(
         ProblemKind.FULL -> stringResource(R.string.problem_full_title)
         ProblemKind.IN_PROGRESS -> stringResource(R.string.problem_in_progress_title)
         ProblemKind.EXPIRED -> stringResource(R.string.problem_expired_title)
+        ProblemKind.NAME_TAKEN -> stringResource(R.string.problem_name_taken_title)
         ProblemKind.REFUSED -> stringResource(R.string.problem_refused_title)
     }
     val detail = when (problem.kind) {
@@ -442,6 +443,7 @@ fun ProblemBlock(
         ProblemKind.FULL -> stringResource(R.string.problem_full_detail)
         ProblemKind.IN_PROGRESS -> stringResource(R.string.problem_in_progress_detail)
         ProblemKind.EXPIRED -> stringResource(R.string.problem_expired_detail)
+        ProblemKind.NAME_TAKEN -> stringResource(R.string.problem_name_taken_detail)
         ProblemKind.REFUSED -> stringResource(
             R.string.problem_refused_detail,
             problem.detail.orEmpty(),
