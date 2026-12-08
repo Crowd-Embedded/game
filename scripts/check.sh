@@ -8,7 +8,7 @@
 # ruff is a verdict about something else. The banner names the version in use.
 #
 # android-client/ is not covered here — a Kotlin change needs
-# `cd android-client && nix develop -c ./gradlew assembleDebug`.
+# `cd android-client && nix develop -c ./gradlew testDebugUnitTest assembleDebug`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -1,8 +1,10 @@
 """Every race ends through GameSession.finish(outcome).
 
 These tests drive the transition and the result window through the session's
-public surface: a fake socket records the result broadcast, a fake clock moves
-the result window, and a fake session stands in for the state machine's view.
+surface: a fake socket records the result broadcast, a fake clock moves the
+result window, and a fake session stands in for the state machine's view. The
+only private seam is the tick's done callback, which the crashed-tick test calls
+directly.
 """
 
 import asyncio
