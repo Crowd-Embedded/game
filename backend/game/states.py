@@ -14,6 +14,7 @@ from game.race import FinishReason, RaceOutcome
 
 if TYPE_CHECKING:
     from game.gamesession import GameSession
+    from game.roster import PlayerSeat
 
 
 class StateBehavior:
@@ -25,14 +26,8 @@ class StateBehavior:
     async def run(self, session: GameSession) -> GameState | None:
         return None
 
-    async def on_join(
-        self,
-        session: GameSession,
-        client_id: str,
-        name: str | None = None,
-        color: str | None = None,
-    ) -> GameState | None:
-        session.register_player(client_id, name, color)
+    async def on_join(self, session: GameSession, seat: PlayerSeat) -> GameState | None:
+        session.register_player(seat)
         await session.broadcast(
             messages.player_joined(
                 session.player_count, session.players_state(), MAX_PLAYERS
@@ -44,14 +39,8 @@ class StateBehavior:
 class WaitingState(StateBehavior):
     state = GameState.WAITING
 
-    async def on_join(
-        self,
-        session: GameSession,
-        client_id: str,
-        name: str | None = None,
-        color: str | None = None,
-    ) -> GameState | None:
-        await super().on_join(session, client_id, name, color)
+    async def on_join(self, session: GameSession, seat: PlayerSeat) -> GameState | None:
+        await super().on_join(session, seat)
         if session.player_count >= MIN_PLAYERS_TO_START:
             return GameState.COUNTDOWN
         return None

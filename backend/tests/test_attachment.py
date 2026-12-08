@@ -386,7 +386,7 @@ def test_both_adapters_attach_the_participant_before_the_snapshot():
         manager = GameManager(result_seconds=0)
         session = GameSession("CODE")
         seat = manager.roster.open("p1", "One")
-        await session.add_player("p1", name=seat.name, color=seat.color)
+        await session.add_player(seat)
 
         player_socket = FakeSocket()
         player_session = RecordingSession(session)

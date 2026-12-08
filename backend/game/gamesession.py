@@ -13,16 +13,15 @@ from game.config import (
     COUNTDOWN_SECONDS,
     GAME_DURATION_SECONDS,
     MAX_PLAYERS,
-    PLAYER_COLORS,
     RESULT_SECONDS,
     SNAPSHOT_RATE,
     TICK_INTERVAL,
     TICK_RATE,
-    generate_name,
 )
 from game.gamestate import GameState
 from game.participant import ParticipantSet, Player, Spectator
 from game.race import FinishReason, Race, RaceOutcome, lane_order
+from game.roster import PlayerSeat
 from game.states import STATES, StateBehavior
 
 
@@ -105,16 +104,12 @@ class GameSession:
     def has_player(self, client_id: str) -> bool:
         return self._players.contains(client_id)
 
-    async def add_player(
-        self, client_id: str, name: str | None = None, color: str | None = None
-    ) -> Player:
+    async def add_player(self, seat: PlayerSeat) -> Player:
         async with self._join_lock:
-            next_state = await self._states[self._state].on_join(
-                self, client_id, name, color
-            )
+            next_state = await self._states[self._state].on_join(self, seat)
             if next_state is not None:
                 await self._enter(next_state)
-            player = self._players.get(client_id)
+            player = self._players.get(seat.client_id)
             return player
 
     async def _enter(self, state: GameState):
@@ -140,15 +135,12 @@ class GameSession:
             # transition can always end it (it is a no-op if already ENDED).
             await self.finish(RaceOutcome(None, FinishReason.ABORTED))
 
-    def register_player(
-        self, client_id: str, name: str | None = None, color: str | None = None
-    ) -> Player:
-        if color is None:
-            color = PLAYER_COLORS[len(self._players) % len(PLAYER_COLORS)]
-        if not name:
-            name = generate_name()
+    def register_player(self, seat: PlayerSeat) -> Player:
         return self._players.add(
-            client_id, color=color, name=name, lane=self._free_lane()
+            seat.client_id,
+            color=seat.color,
+            name=seat.name,
+            lane=self._free_lane(),
         )
 
     def _free_lane(self) -> int:

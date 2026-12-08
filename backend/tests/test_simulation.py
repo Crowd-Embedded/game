@@ -9,6 +9,7 @@ from game.config import (
     LANES,
     OBSTACLE_CELLS_PER_1000,
     OBSTACLE_MIN_GAP,
+    PLAYER_COLORS,
     PLAYER_SPEED,
     POWERUP_TYPES,
     TRACK_LENGTH,
@@ -18,12 +19,19 @@ from game.config import (
 from game.gamesession import GameSession
 from game.powerups import POWERUP_EFFECTS
 from game.race import covers, lane_order
+from game.roster import PlayerSeat
 
 
 def make_session(players: int) -> GameSession:
     session = GameSession("TEST")
     for i in range(players):
-        session.register_player(f"p{i}")
+        session.register_player(
+            PlayerSeat(
+                client_id=f"p{i}",
+                name=f"p{i}",
+                color=PLAYER_COLORS[i % len(PLAYER_COLORS)],
+            )
+        )
     session.prepare_obstacles()
     return session
 

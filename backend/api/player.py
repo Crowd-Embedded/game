@@ -104,7 +104,7 @@ async def join(req: JoinRequest, manager: GameManager = Depends(get_manager)):
             raise HTTPException(409, "That name is already taken") from None
 
     if not session.has_player(seat.client_id):
-        await session.add_player(seat.client_id, name=seat.name, color=seat.color)
+        await session.add_player(seat)
 
     return {
         "client_id": seat.client_id,

@@ -15,6 +15,7 @@
 - POST /api/v1/player/join accepts `{"code": "..."}` plus an optional `"name"`; a random name is generated when it is absent, and names are unique per seat (a generated repeat gets a number suffix). A requested name another seat already holds is refused with 409 and detail `That name is already taken`, compared case-insensitively; blank names fall back to a generated one
 - POST /api/v1/player/join also accepts an optional `"client_id"`: a still-open seat is resumed with the same name and colour (used by a reconnecting client); naming your own seat again is allowed, naming another's is refused
 - Colours come from the Player Seat, not from position in the session, so a Player who races again keeps the same colour
+- The Game Session only seats a Player Seat: it copies the seat's client_id, name and colour and assigns the start Lane; it never invents a name or colour
 - POST /api/v1/spectator/join returns spectator_id
 - GET /api/v1/debug/state returns the live session (state, players, positions, winner, next_race_in, roster) — dev only
 - WS /api/v1/player/ws/{client_id} receives JSON events: state, countdown_started, game_started, world, player_eliminated, game_ended, next_race_ready, left

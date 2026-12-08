@@ -13,6 +13,7 @@ from game.gamesession import GameSession
 from game.gamestate import GameState
 from game.messages import SessionSnapshot
 from game.race import FinishReason, RaceOutcome
+from game.roster import PlayerSeat
 from game.states import PlayingState
 
 
@@ -35,7 +36,9 @@ class FakeClock:
 def make_session(players: int = 2, **kwargs) -> GameSession:
     session = GameSession("TEST", **kwargs)
     for i in range(players):
-        session.register_player(f"p{i}")
+        session.register_player(
+            PlayerSeat(client_id=f"p{i}", name=f"p{i}", color="#ffffff")
+        )
     return session
 
 
