@@ -15,7 +15,10 @@
 - `feed.js` is a classic script loaded before `app.js`; it exposes the `RaceFeed`
   global and a CommonJS export for the Node tests
 - Joins as a spectator: POST `/api/v1/spectator/join`, then WS `/api/v1/spectator/ws/{spectator_id}`
-- Backend must be running on port 8000
+- Fetches GET `/api/v1/host` on every (re)connect; the HUD shows the server hostname
+  and LAN IP, and hides the line when the backend cannot say
+- Backend must be running on port 8000 of the same host that serves the page
+  (`API_HOST` follows `location.hostname`; `RACE_API_HOST` overrides it)
 - CORS is handled by the backend (allow all origins in dev)
 - Auto-reconnects on disconnect (2s delay)
 - Spectator display only — does not join as a player

@@ -113,6 +113,15 @@ body {
   color: var(--danger);
 }
 
+.host-metric {
+  max-width: 340px;
+  overflow: hidden;
+  font-size: 9px;
+  color: var(--ink-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- Legend ---------- */
 
 .legend {

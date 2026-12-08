@@ -17,6 +17,7 @@
 - Colours come from the Player Seat, not from position in the session, so a Player who races again keeps the same colour
 - The Game Session only seats a Player Seat: it copies the seat's client_id, name and colour and assigns the start Lane; it never invents a name or colour
 - POST /api/v1/spectator/join returns spectator_id
+- GET /api/v1/host returns the server's `hostname` and best-effort LAN `ip` (null when unknown), for the spectator HUD; `RACE_HOSTNAME` / `RACE_HOST_IP` override detection
 - GET /api/v1/debug/state returns the live session (state, players, positions, winner, next_race_in, roster) — dev only
 - WS /api/v1/player/ws/{client_id} receives JSON events: state, countdown_started, game_started, world, player_eliminated, game_ended, next_race_ready, left
 - `state` is sent on every socket attach (including after a rotation), carrying the current Game Code, Game State and Player count, so a carried Player never re-joins just to learn the new code

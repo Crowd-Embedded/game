@@ -1,8 +1,10 @@
 services:
   backend:
     build: ./backend
-    ports:
-      - "8000:8000"
+    # The spectator HUD names this machine, so the server must see the host's own
+    # interfaces (wlan0) rather than a bridge address. Host networking binds port
+    # 8000 directly, so the port mapping would be redundant.
+    network_mode: host
     environment:
       RACE_DEBUG: "1"
 
@@ -23,9 +25,13 @@ services:
   client:
     build: ./client
     environment:
-      BACKEND_URL: http://backend:8000/api/v1
+      # The backend runs on the host network, so reach it through the host gateway
+      # instead of the compose service name.
+      BACKEND_URL: http://host.docker.internal:8000/api/v1
       ACTION_INTERVAL_SECONDS: "0.10"
       PLAYER_LOOP: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     deploy:
       replicas: ${CLIENT_COUNT:-6}
     depends_on:

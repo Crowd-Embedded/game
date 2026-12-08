@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from api.deps import get_manager
+from api.host import router as host_router
 from api.player import router as player_router
 from api.spectator import router as spectator_router
 from game.gamemanager import GameManager
@@ -36,6 +37,7 @@ async def debug_state(manager: GameManager = Depends(get_manager)):
     }
 
 
+router.include_router(host_router)
 router.include_router(player_router)
 router.include_router(spectator_router)
 

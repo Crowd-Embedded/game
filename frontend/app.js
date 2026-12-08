@@ -1,4 +1,5 @@
-const API_HOST = window.RACE_API_HOST || 'http://localhost:8000';
+const PAGE_HOST = location.hostname || 'localhost';
+const API_HOST = window.RACE_API_HOST || `http://${PAGE_HOST}:8000`;
 const BASE_URL = `${API_HOST}/api/v1`;
 const WS_BASE_URL = `${API_HOST.replace(/^http/, 'ws')}/api/v1`;
 
@@ -31,6 +32,7 @@ const feed = RaceFeed.createFeed({ now: () => performance.now() });
 
 const stateDisplay = document.getElementById('state-display');
 const timerDisplay = document.getElementById('timer');
+const hostDisplay = document.getElementById('host-display');
 const playerCountDisplay = document.getElementById('player-count');
 const joinInfo = document.getElementById('join-info');
 const joinCode = document.getElementById('join-code');
@@ -147,6 +149,24 @@ function updateStageHint(state) {
 
 function setPlayerCount(count, max) {
   playerCountDisplay.textContent = `Players ${count}/${max}`;
+}
+
+// The backend names the machine it is running on, so viewers know what address to
+// point the Android/client apps at. A backend that cannot tell us simply leaves the
+// line hidden rather than showing a placeholder.
+async function showHost() {
+  try {
+    const resp = await fetch(`${BASE_URL}/host`);
+    if (!resp.ok) return;
+    const { hostname, ip } = await resp.json();
+    const label = [hostname, ip].filter(Boolean).join(' · ');
+    if (!label) return;
+    hostDisplay.textContent = `Host ${label}`;
+    hostDisplay.title = 'Hostname and LAN address of the game server';
+    hostDisplay.classList.remove('hidden');
+  } catch {
+    // Offline at boot: the race display still works without the host line.
+  }
 }
 
 function setTimer(seconds, urgent) {
@@ -1151,6 +1171,9 @@ async function connect() {
   setState('disconnected');
   connectionStatus.textContent = 'offline';
   connectionStatus.className = 'connection-status disconnected';
+  // Retried with every reconnect, so a backend that boots after the display
+  // still gets its address onto the HUD.
+  showHost();
 
   try {
     const resp = await fetch(`${BASE_URL}/spectator/join`, { method: 'POST' });

@@ -16,6 +16,9 @@ docker compose up --build
 # Spectator display: http://localhost:3000
 ```
 
+The backend runs with host networking so the display can show the host's LAN
+address; open `http://<host-ip>:3000` from other devices on the same network.
+
 Then run the player client (Terminal):
 
 ```bash
