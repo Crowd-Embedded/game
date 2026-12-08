@@ -222,11 +222,7 @@ class Race:
             if not finished and player.x >= FINISH_X:
                 player.finished = True
                 if self._winner is None:
-                    self._winner = {
-                        "id": player.participant_id,
-                        "name": player.name,
-                        "color": player.color,
-                    }
+                    self._winner = self._winner_of(player)
 
         self._resolve_pack_collisions()
         if self._winner is not None:
@@ -244,22 +240,14 @@ class Race:
             return RaceStep()
 
         eliminated = tuple(self._drop_laggards())
-        standing = [
-            player
-            for player in self._players
-            if not player.eliminated and not player.finished
-        ]
+        standing = self._standing()
         outcome = None
         if eliminated and len(standing) == 1:
             # Everyone else fell out of frame: the last one standing wins the
             # race right here -- there is nobody left to race.
             survivor = standing[0]
             if self._winner is None:
-                self._winner = {
-                    "id": survivor.participant_id,
-                    "name": survivor.name,
-                    "color": survivor.color,
-                }
+                self._winner = self._winner_of(survivor)
             if not self._outcome_reported:
                 self._outcome_reported = True
                 outcome = RaceOutcome(self._winner, FinishReason.LAST_STANDING)
@@ -293,7 +281,7 @@ class Race:
         the split always leaves the Lane exclusive again — a third racer in the target
         Lane simply collides on the next tick.
         """
-        racers = [p for p in self._players if not p.eliminated and not p.finished]
+        racers = self._standing()
         for i, first in enumerate(racers):
             for second in racers[i + 1 :]:
                 if first.lane != second.lane:
@@ -339,13 +327,22 @@ class Race:
             return 0.0
         return y
 
+    def _standing(self) -> list[Player]:
+        """Racers still in the race: neither Eliminated nor past the line."""
+        return [p for p in self._players if not p.eliminated and not p.finished]
+
+    @staticmethod
+    def _winner_of(player: Player) -> dict:
+        """The winner shape `game_ended` carries."""
+        return {
+            "id": player.participant_id,
+            "name": player.name,
+            "color": player.color,
+        }
+
     def _drop_laggards(self) -> list[Player]:
         """Eliminate everyone the chase camera has left behind."""
-        standing = [
-            player
-            for player in self._players
-            if not player.eliminated and not player.finished
-        ]
+        standing = self._standing()
         if len(standing) <= 1:
             return []
         cut = max(player.x for player in standing) - CAMERA_DISTANCE

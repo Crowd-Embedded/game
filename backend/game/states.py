@@ -66,7 +66,9 @@ class PlayingState(StateBehavior):
         session.mark_game_started()
         await session.broadcast(
             messages.game_started(
-                session.game_duration_seconds, session.obstacles, session.powerups
+                int(session.game_duration_seconds),
+                session.obstacles,
+                session.powerups,
             )
         )
         await session.broadcast(

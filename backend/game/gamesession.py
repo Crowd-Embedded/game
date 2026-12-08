@@ -49,7 +49,7 @@ class GameSession:
         self._tick_task: asyncio.Task | None = None
         self.finished = asyncio.Event()
         self._ended_at: float | None = None
-        self._winner: dict | None = None
+        self._outcome: RaceOutcome | None = None
         self._result_seconds = result_seconds
         self.game_duration_seconds = game_duration_seconds
         self._on_ended = on_ended
@@ -84,8 +84,10 @@ class GameSession:
 
     @property
     def winner(self) -> dict | None:
-        if self._state is GameState.ENDED:
-            return self._winner
+        # Once the race has an outcome, that outcome is authoritative even when
+        # it has no winner (an aborted race); before then the Race owns it.
+        if self._outcome is not None:
+            return self._outcome.winner
         return self._race.winner
 
     @property
@@ -290,7 +292,7 @@ class GameSession:
         if self._state is GameState.ENDED:
             return
         self._ended_at = self._clock()
-        self._winner = outcome.winner
+        self._outcome = outcome
         tick_task = self._tick_task
         # A race may finish from inside its own tick; cancelling that task
         # would cancel the broadcast that follows.
@@ -327,10 +329,13 @@ class GameSession:
         return max(0, COUNTDOWN_SECONDS - int(elapsed))
 
     def remaining_game_time(self) -> int:
+        # Truncate the elapsed time, as before: the countdown shows whole
+        # seconds, and the injected duration is only a test seam.
+        total = math.ceil(self.game_duration_seconds)
         if self._game_started_at is None:
-            return math.ceil(self.game_duration_seconds)
+            return total
         elapsed = self._clock() - self._game_started_at
-        return max(0, math.ceil(self.game_duration_seconds - elapsed))
+        return max(0, total - int(elapsed))
 
     async def close(self):
         # Player sockets follow the Game Lifecycle now: the player endpoint

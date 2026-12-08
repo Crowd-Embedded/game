@@ -7,14 +7,16 @@ Monorepo with four components: `backend/`, `frontend/`, `client/`, and `android-
 ## Checks
 
 `./scripts/check.sh` is the gate for `backend/` and `frontend/`: `ruff check`,
-`ruff format --check`, `pytest`, and `node --check frontend/app.js`. It refuses to run
-without the pinned toolchain rather than checking with a different version. CI
+`ruff format --check`, `pytest`, `node --check frontend/feed.js`,
+`node --check frontend/app.js`, and the Node feed tests. It refuses to run without the
+pinned toolchain rather than checking with a different version. CI
 (`.github/workflows/check.yml`) runs that script plus `actionlint`; `pre-commit install`
 wires the lint half into commits. See `docs/agents/ci.md` when a run fails.
 
 `android-client/` is **not** in that gate. A Kotlin change needs
-`cd android-client && nix develop -c ./gradlew assembleDebug`; the `android` workflow
-does the same on every pull request and publishes the APK as a download link.
+`cd android-client && nix develop -c ./gradlew testDebugUnitTest assembleDebug`; the
+`android` workflow does the same on every pull request and publishes the APK as a
+download link.
 
 ## Toolbelt
 
@@ -49,10 +51,10 @@ Alternatively, backend + frontend can be started with Docker:
 docker compose up --build
 ```
 
-The Android client builds from its own Nix dev shell:
+The Android client builds and tests from its own Nix dev shell:
 
 ```bash
-cd android-client && nix develop -c ./gradlew assembleDebug
+cd android-client && nix develop -c ./gradlew testDebugUnitTest assembleDebug
 ```
 
 ## Domain language

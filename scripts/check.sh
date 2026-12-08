@@ -76,11 +76,11 @@ else
   nix run nixpkgs#nodejs -- --check frontend/app.js
 fi
 
-echo "==> node --test frontend/tests"
+echo "==> node --test frontend/tests/*.test.js"
 # The feed tests are part of the gate, so Game Event handling is checked without
-# a browser. `nix run` is slow but keeps the gate honest when node is absent.
+# a browser. Node 22 takes files rather than a directory, so name them.
 if command -v node >/dev/null 2>&1; then
-  node --test frontend/tests
+  node --test frontend/tests/*.test.js
 else
-  nix run nixpkgs#nodejs -- --test frontend/tests
+  nix run nixpkgs#nodejs -- --test frontend/tests/*.test.js
 fi

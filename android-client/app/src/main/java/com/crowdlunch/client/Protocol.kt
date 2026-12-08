@@ -248,18 +248,4 @@ internal fun phaseOf(status: String): GamePhase = when (status.lowercase()) {
     else -> GamePhase.WAITING
 }
 
-/**
- * Accepts what people actually type: a bare IP, a hostname, a host with a port,
- * or a URL pasted out of a chat message. Returns `host:port` or null.
- */
-internal fun normalizeHost(raw: String): String? {
-    var host = raw.trim()
-    listOf("http://", "https://", "ws://", "wss://").forEach { scheme ->
-        if (host.startsWith(scheme, ignoreCase = true)) host = host.removePrefix(scheme)
-    }
-    host = host.trimEnd('/').substringBefore('/')
-    if (host.isBlank()) return null
-    val port = host.substringAfterLast(':', "")
-    val hasPort = port.isNotEmpty() && port.all { it.isDigit() }
-    return if (hasPort) host else "$host:8000"
-}
+

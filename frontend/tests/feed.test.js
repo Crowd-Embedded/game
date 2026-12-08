@@ -119,6 +119,17 @@ test('player_joined shows a players-only pseudo-world and clears the ring', () =
   assert.deepEqual(feed.sample(0).players.map((p) => p.id), ['a', 'b']);
 });
 
+test('player_joined without max_players keeps the state count', () => {
+  // MAX_PLAYERS and LANES are independent (ADR-0001); the feed must not
+  // borrow the Lane count as a player-count fallback.
+  const { feed } = newFeed();
+  feed.apply({ type: 'state', code: 'AAAA', state: 'waiting', player_count: 0, max_players: 8 });
+  feed.apply({ type: 'player_joined', player_count: 1, players: [player('a', 0)] });
+
+  assert.equal(feed.current().maxPlayers, 8);
+  assert.equal(feed.current().lanes, 6);
+});
+
 test('game_ended and next_race_ready expose winner, ready count and total', () => {
   const { feed } = newFeed();
   feed.apply({ type: 'state', code: 'AAAA', state: 'playing', player_count: 4, max_players: 6 });

@@ -1171,8 +1171,8 @@ async function connect() {
         );
       }
 
-      // The feed consumes the Game Event; every branch below only projects the
-      // resulting view onto HUD chrome and timers.
+      // The feed consumes the Game Event; every branch below projects the
+      // resulting view onto HUD chrome and starts or stops a local timer.
       const previousPhase = feed.current().phase;
       const { type, newSession } = feed.apply(msg);
       const view = feed.current();
@@ -1207,6 +1207,8 @@ async function connect() {
           }
           break;
         case 'world':
+          // Rank order and the finished/out chips change every snapshot.
+          updateLegend(view.players);
           break;
         case 'game_ended':
           if (gameTimerInterval) {
@@ -1222,7 +1224,7 @@ async function connect() {
           setNextRaceReady(view.readyCount, view.readyTotal);
           break;
         case 'player_joined':
-          setPlayerCount(view.playerCount, view.maxPlayers || 6);
+          setPlayerCount(view.playerCount, view.maxPlayers);
           if (Array.isArray(msg.players)) {
             updateLegend(view.players);
           }

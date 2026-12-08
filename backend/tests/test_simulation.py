@@ -1,3 +1,4 @@
+import asyncio
 import random
 
 from game import actions, messages
@@ -112,6 +113,16 @@ def test_a_lane_change_moves_exactly_one_lane_and_the_edges_hold():
     assert actions.lane_step(1, actions.LEFT, LANES) is None
     assert actions.lane_step(LANES, actions.RIGHT, LANES) is None
     assert actions.lane_step(3, actions.JUMP, LANES) is None
+
+
+def test_apply_action_is_ignored_before_playing():
+    # Input intent is recorded only during PLAYING; a Jump queued while the
+    # session is still WAITING must not lift the racer.
+    session = make_session(1)
+    player = next(iter(session.players))
+    asyncio.run(session.apply_action(player.participant_id, actions.JUMP))
+    assert player.vy == 0
+    assert player.y == 0
 
 
 def test_world_carries_the_whole_track_geometry():

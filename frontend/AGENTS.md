@@ -5,7 +5,7 @@
 - Run server: `python3 -m http.server 3000`
 - Open: `http://localhost:3000`
 - Check the scripts: `node --check feed.js && node --check app.js`
-- Run the feed tests: `node --test tests`
+- Run the feed tests: `node --test tests/*.test.js`
 - Check the whole repo: `../scripts/check.sh`
 
 ## Conventions
@@ -27,7 +27,9 @@
   as `RaceFeed.createFeed({ now })`
 - `feed.apply(message)` handles `state`, `countdown_started`, `game_started`, `world`,
   `game_ended`, `next_race_ready` and `player_joined`; unknown or malformed messages
-  leave the view untouched. It returns `{ type, newSession }`
+  leave the view untouched. It returns `{ type }`, plus `newSession` on `state` when
+  the Game Code changed; `player_joined` only updates `max_players` when the event
+  carries it, so it never borrows the Lane count
 - `feed.sample(time)` returns the latest `world` frame or an interpolated one from the
   30-frame ring; `feed.current()` returns `{ phase, code, playerCount, maxPlayers,
   players, obstacles, powerups, lanes, finishX, catchUpDistance, winner, nextRaceIn,

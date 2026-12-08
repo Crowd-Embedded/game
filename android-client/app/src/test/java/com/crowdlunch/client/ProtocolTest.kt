@@ -11,10 +11,10 @@ class ProtocolTest {
     @Test
     fun `decodes state with code, phase, counts`() {
         val event = decode(
-            """{"type":"state","code":"AB12","state":"playing","player_count":3,"max_players":8}""",
+            """{"type":"state","code":"ABCD","state":"playing","player_count":3,"max_players":8}""",
         ) as SessionEvent.State
 
-        assertEquals("AB12", event.code)
+        assertEquals("ABCD", event.code)
         assertEquals(GamePhase.PLAYING, event.phase)
         assertEquals(3, event.playerCount)
         assertEquals(8, event.maxPlayers)
@@ -155,7 +155,7 @@ class ProtocolTest {
     fun `the same game code keeps the race fields`() {
         val before = raceState()
         val after = before.reduce(
-            SessionEvent.State("OLD1", GamePhase.ENDED, 4, 8),
+            SessionEvent.State("OLDX", GamePhase.ENDED, 4, 8),
             playerId = "me",
         )
 
@@ -171,8 +171,8 @@ class ProtocolTest {
 
     @Test
     fun `waiting clears the banner even without a new code`() {
-        val before = PlayerUiState(code = "OLD1", banner = Banner.FindingCode)
-        val after = before.reduce(SessionEvent.State("OLD1", GamePhase.WAITING, 2, 8), "me")
+        val before = PlayerUiState(code = "OLDX", banner = Banner.FindingCode)
+        val after = before.reduce(SessionEvent.State("OLDX", GamePhase.WAITING, 2, 8), "me")
 
         assertNull(after.banner)
     }
@@ -284,7 +284,7 @@ class ProtocolTest {
 
     @Test
     fun `left leaves the ui state alone`() {
-        val before = PlayerUiState(code = "AB12", phase = GamePhase.ENDED)
+        val before = PlayerUiState(code = "ABCD", phase = GamePhase.ENDED)
 
         assertEquals(before, before.reduce(SessionEvent.Left, "me"))
     }
@@ -354,7 +354,7 @@ class ProtocolTest {
         link = Link.LIVE,
         phase = GamePhase.ENDED,
         me = PlayerStatus.ELIMINATED,
-        code = "OLD1",
+        code = "OLDX",
         playerCount = 4,
         maxPlayers = 8,
         countdown = 3,

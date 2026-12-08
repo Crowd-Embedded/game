@@ -140,14 +140,12 @@ def test_a_result_already_reported_does_not_finish_again():
 def test_a_crashed_tick_aborts_the_race():
     async def scenario():
         session = make_session()
-        # The callback is the seam under test: it runs when the tick task dies.
-        session._state = GameState.PLAYING
 
+        # The done callback is the seam under test: it runs when a tick dies.
         async def crash():
             raise RuntimeError("tick failed")
 
         task = asyncio.create_task(crash())
-        session._tick_task = task
         task.add_done_callback(session._tick_ended)
         with pytest.raises(RuntimeError):
             await task

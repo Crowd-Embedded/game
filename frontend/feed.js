@@ -119,7 +119,8 @@
       };
     }
 
-    // Returns the Game Event type it consumed. Unknown events keep the view
+    // Returns `{ type }` for the Game Event it consumed, plus `newSession` on
+    // `state` when the Game Code changed. Unknown events keep the view
     // untouched; malformed input reports a null type instead of throwing.
     function apply(message) {
       if (!message || typeof message !== 'object' || typeof message.type !== 'string') {
@@ -178,8 +179,10 @@
 
         case 'player_joined':
           if (typeof message.player_count === 'number') playerCount = message.player_count;
-          maxPlayers =
-            typeof message.max_players === 'number' ? message.max_players : DEFAULT_LANES;
+          // The backend sends max_players on every state and player_joined. Do
+          // not fall back to DEFAULT_LANES: ADR-0001 keeps MAX_PLAYERS and
+          // LANES independent even though both happen to be six.
+          if (typeof message.max_players === 'number') maxPlayers = message.max_players;
           if (Array.isArray(message.players)) {
             // Show joined Players on the road before the race starts, with no
             // Track geometry invented: the Finish gate and camera wait for the
