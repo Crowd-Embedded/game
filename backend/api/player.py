@@ -6,10 +6,11 @@ from pydantic import BaseModel
 
 from api.deps import get_manager
 from game import messages
+from game.attachment import ViewerRole, attach_messages, follow_sessions
 from game.gamemanager import GameManager
 from game.gamesession import GameSession
 from game.gamestate import GameState
-from game.messages import SessionSnapshot, player_init
+from game.messages import SessionSnapshot
 from game.roster import NameTaken
 
 router = APIRouter()
@@ -23,13 +24,20 @@ class JoinRequest(BaseModel):
     client_id: str | None = None
 
 
-async def _send_player_init(
-    websocket: WebSocket, session: GameSession, client_id: str, ready_count: int = 0
+async def _send_player_attach(
+    websocket: WebSocket,
+    manager: GameManager,
+    session: GameSession,
+    client_id: str,
 ):
-    snapshot = SessionSnapshot.of(session, ready_count)
-    for message in player_init(snapshot):
-        await websocket.send_json(message)
+    if not session.has_player(client_id):
+        return
+    # The socket joins the session before the snapshot describes it, so the
+    # init and every later broadcast agree on who is attached.
     session.attach_player(client_id, websocket)
+    snapshot = SessionSnapshot.of(session, manager.ready_count(session))
+    for message in attach_messages(snapshot, ViewerRole.PLAYER):
+        await websocket.send_json(message)
 
 
 async def _handle_player_message(
@@ -149,38 +157,33 @@ async def websocket_endpoint(
         finally:
             disconnected.set()
 
+    async def attach(session: GameSession):
+        await _send_player_attach(websocket, manager, session, client_id)
+
+    def detach(session: GameSession):
+        session.detach_player(client_id, websocket)
+
+    def released() -> bool:
+        # The result window closed without an opt-in: the Game Lifecycle
+        # released this seat.
+        return manager.seat_for(client_id) is None
+
+    async def on_released():
+        await _send_left(websocket, "You sat out the next race")
+
     receive_task = asyncio.create_task(receive_messages())
-    session: GameSession | None = None
     try:
-        while not disconnected.is_set():
-            current = manager.current_game
-            if current is not None and current is not session:
-                if session is not None:
-                    session.detach_player(client_id, websocket)
-                session = current
-                if session.has_player(client_id):
-                    await _send_player_init(
-                        websocket, session, client_id, manager.ready_count(session)
-                    )
-
-            if manager.seat_for(client_id) is None:
-                # The result window closed without an opt-in: the Game Lifecycle
-                # released this seat.
-                await _send_left(websocket, "You sat out the next race")
-                break
-
-            rotation = asyncio.create_task(manager.wait_for_rotation())
-            closed = asyncio.create_task(disconnected.wait())
-            _, pending = await asyncio.wait(
-                {rotation, closed}, return_when=asyncio.FIRST_COMPLETED
-            )
-            for task in pending:
-                task.cancel()
+        await follow_sessions(
+            manager,
+            disconnected,
+            attach=attach,
+            detach=detach,
+            released=released,
+            on_released=on_released,
+        )
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         disconnected.set()
-        if session is not None:
-            session.detach_player(client_id, websocket)
         if not receive_task.done():
             receive_task.cancel()

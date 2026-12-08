@@ -44,6 +44,7 @@
 
 - `game/config.py` — tunables (speed, track length, rates, names, colours)
 - `game/gamesession.py` — tick loop, movement, finish detection, broadcast
+- `game/attachment.py` — the initial Game Events for an attached socket and the one rotation/disconnect loop; Player and Spectator are the two role adapters over that contract
 - `game/powerups.py` — the effect each powerup type has when its charge is spent
 - `game/states.py` — WAITING / COUNTDOWN / PLAYING behaviour
 - `game/roster.py` — Player Seats (name, colour, next-race opt-in) that outlive a session
