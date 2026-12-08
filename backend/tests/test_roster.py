@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 
 import pytest
 
@@ -8,7 +9,7 @@ from game.gamemanager import GameManager
 from game.gamesession import GameSession
 from game.gamestate import GameState
 from game.messages import SessionSnapshot
-from game.roster import NameTaken, Roster
+from game.roster import NameTaken, PlayerSeat, Roster
 
 
 def test_seats_get_distinct_colours():
@@ -36,7 +37,7 @@ def test_ready_seat_keeps_identity_across_sessions():
         manager = GameManager(result_seconds=0)
         previous = GameSession("AAAA")
         seat = manager.roster.open("p1", "One")
-        await previous.add_player("p1", name=seat.name, color=seat.color)
+        await previous.add_player(seat)
         previous.attach_player("p1", object())
         seat.ready = True
         session = GameSession("BBBB")
@@ -56,7 +57,7 @@ def test_seat_that_did_not_opt_in_is_dropped():
         manager = GameManager(result_seconds=0)
         previous = GameSession("AAAA")
         seat = manager.roster.open("p1", "One")
-        await previous.add_player("p1", name=seat.name, color=seat.color)
+        await previous.add_player(seat)
         seat.ready = False
         session = GameSession("BBBB")
         await manager._carry_seats(previous, session)
@@ -74,7 +75,7 @@ def test_ready_seat_with_no_socket_is_dropped():
         manager = GameManager(result_seconds=0)
         previous = GameSession("AAAA")
         seat = manager.roster.open("p1", "One")
-        await previous.add_player("p1", name=seat.name, color=seat.color)
+        await previous.add_player(seat)
         seat.ready = True
         session = GameSession("BBBB")
         await manager._carry_seats(previous, session)
@@ -88,17 +89,41 @@ def test_ready_seat_with_no_socket_is_dropped():
 def test_every_seat_is_asked_again_at_the_result():
     manager = GameManager()
     session = GameSession("AAAA")
-    session.register_player("p1")
     seat = manager.roster.open("p1", "One")
+    session.register_player(seat)
     assert seat.ready
     manager._seat_everyone_out(session)
     assert not seat.ready
 
 
-def test_register_player_uses_the_seat_colour():
+def test_a_player_copies_the_seat_identity():
     session = GameSession("TEST")
-    player = session.register_player("p1", "One", "#123456")
+    seat = PlayerSeat(client_id="p1", name="One", color="#123456")
+    player = session.register_player(seat)
+    assert player.participant_id == "p1"
+    assert player.name == "One"
     assert player.color == "#123456"
+
+
+def test_two_sessions_from_one_seat_keep_the_colour():
+    # Colour belongs to the seat, not to the session's registration order, so
+    # the same Player gets the same dot in the next race.
+    roster = Roster(colors=("#111111", "#222222"), name_source=lambda: "Racer")
+    seat = roster.open("p1", "One")
+    first = GameSession("AAAA").register_player(seat)
+    second = GameSession("BBBB").register_player(seat)
+    assert first.color == second.color == seat.color
+
+
+def test_only_the_seat_decides_a_players_name_and_colour():
+    # The session has no name or colour parameter and no fallback: inventing an
+    # identity here would drift from the seat the Roster allocated.
+    for method in (GameSession.register_player, GameSession.add_player):
+        assert list(inspect.signature(method).parameters) == ["self", "seat"]
+    empty = PlayerSeat(client_id="p1", name="", color="")
+    player = GameSession("TEST").register_player(empty)
+    assert player.name == ""
+    assert player.color == ""
 
 
 def test_game_ended_carries_the_next_race_window():
