@@ -25,7 +25,10 @@ const GATE_FADE_SPAN = 70;
 const ENDED_DISTANCE = 70; // camera closes in on the winner so they frame low
 const CAMERA_EASE_MS = 160;
 
-const codeDisplay = null;
+// The session feed owns the Game Event reducer, world frames and Track
+// geometry. This file only projects the feed onto HUD chrome and the canvas.
+const feed = RaceFeed.createFeed({ now: () => performance.now() });
+
 const stateDisplay = document.getElementById('state-display');
 const timerDisplay = document.getElementById('timer');
 const playerCountDisplay = document.getElementById('player-count');
@@ -40,40 +43,29 @@ const stageHint = document.getElementById('stage-hint');
 const countdownDisplay = document.getElementById('countdown');
 
 const VIEW = { w: 800, h: 450 };
-const snapshots = [];
 const camera = {
   x: -DEFAULT_CAMERA_DISTANCE,
   distance: DEFAULT_CAMERA_DISTANCE,
   lens: 1,
 };
 let focal = 700;
-let latestWorld = null;
-let obstacles = [];
-let powerups = [];
-// Track width in Lanes. The server owns this (a Track is always six wide); the
-// display never derives it from the number of racers.
-let lanes = 6;
-let currentState = 'disconnected';
 let countdownInterval = null;
 let countdownHideTimeout = null;
 let gameTimerInterval = null;
-let winner = null;
 let nextRace = null;
 let nextRaceInterval = null;
 let lastFrameTime = 0;
 const finishBursts = [];
 const finishedPrev = new Set();
 const prevAir = new Map();
-const prevBoosting = new Map();
 const landingUntil = new Map();
-let currentCode = null;
 let fpsSamples = [];
 let cameraReady = false;
 const debug = new URLSearchParams(location.search).has('debug');
 
 /* ---------------- connection ---------------- */
 
-function setState(state) {
+function setState(state, previous) {
   if (countdownInterval) {
     clearInterval(countdownInterval);
     countdownInterval = null;
@@ -82,11 +74,10 @@ function setState(state) {
     clearInterval(gameTimerInterval);
     gameTimerInterval = null;
   }
-  const wasCountdown = currentState === 'countdown';
+  const wasCountdown = previous === 'countdown';
   if (state !== 'countdown' && !(state === 'playing' && wasCountdown)) {
     hideCountdown();
   }
-  currentState = state;
   stateDisplay.className = `state-pill ${state}`;
 
   switch (state) {
@@ -106,7 +97,7 @@ function setState(state) {
       stateDisplay.textContent = 'Connecting';
       break;
   }
-  updateStageHint();
+  updateStageHint(state);
 
   // The race begins the moment PLAYING arrives, so GO! belongs to that beat
   // rather than to the countdown timer's last tick.
@@ -145,9 +136,9 @@ function hideCountdown() {
   countdownDisplay.classList.remove('go');
 }
 
-function updateStageHint() {
+function updateStageHint(state) {
   if (!stageHint) return;
-  if (currentState === 'waiting') {
+  if (state === 'waiting') {
     stageHint.textContent = 'Waiting for players to join';
   } else {
     stageHint.textContent = '';
@@ -203,7 +194,6 @@ function startGameTimer(seconds) {
 }
 
 function showWinner(banner, nextRaceIn) {
-  winner = banner;
   if (!banner) {
     hideWinner();
     return;
@@ -258,7 +248,6 @@ function setNextRaceReady(readyCount, playerCount) {
 }
 
 function hideWinner() {
-  winner = null;
   nextRace = null;
   if (nextRaceInterval) {
     clearInterval(nextRaceInterval);
@@ -267,65 +256,23 @@ function hideWinner() {
   winnerBanner.classList.add('hidden');
 }
 
-/* ---------------- world snapshots ---------------- */
+/* ---------------- session projections ---------------- */
 
-function resetWorld() {
-  snapshots.length = 0;
-  latestWorld = null;
-  obstacles = [];
-  powerups = [];
+// A new Game Code resets what the display keeps across the session boundary:
+// the camera that had been chasing the old winner, and every per-session
+// animation map. The feed has already dropped the old frames and Track
+// geometry, so nothing from the finished race lingers on screen.
+function resetSessionChrome() {
   finishBursts.length = 0;
   finishedPrev.clear();
-  updateLegend([]);
-}
-
-function pushWorld(data) {
-  const now = performance.now();
-  snapshots.push({ t: now, data });
-  while (snapshots.length > 30) snapshots.shift();
-  latestWorld = data;
-
-  if (Array.isArray(data.obstacles)) {
-    obstacles = data.obstacles;
-  }
-  if (Array.isArray(data.powerups)) {
-    powerups = data.powerups;
-  }
-  if (Number.isInteger(data.lanes) && data.lanes > 0) {
-    lanes = data.lanes;
-  }
-
-  updateLegend(data.players || []);
-}
-
-function sampleWorld(time) {
-  if (!snapshots.length) return latestWorld;
-  if (time <= snapshots[0].t) return snapshots[0].data;
-
-  for (let i = snapshots.length - 1; i >= 0; i -= 1) {
-    const a = snapshots[i];
-    if (a.t > time) continue;
-    const b = snapshots[i + 1];
-    if (!b) return a.data;
-    const span = b.t - a.t;
-    const alpha = span > 0 ? Math.min(1, (time - a.t) / span) : 1;
-    return blendWorld(a.data, b.data, alpha);
-  }
-  return snapshots[0].data;
-}
-
-function blendWorld(a, b, alpha) {
-  const prev = new Map((a.players || []).map((p) => [p.id, p]));
-  const players = (b.players || []).map((pb) => {
-    const pa = prev.get(pb.id);
-    if (!pa) return pb;
-    return {
-      ...pb,
-      x: pa.x + (pb.x - pa.x) * alpha,
-      y: pa.y + (pb.y - pa.y) * alpha,
-    };
-  });
-  return { ...b, players };
+  prevAir.clear();
+  landingUntil.clear();
+  cameraReady = false;
+  camera.distance = DEFAULT_CAMERA_DISTANCE;
+  camera.x = -DEFAULT_CAMERA_DISTANCE;
+  camera.lens = 1;
+  hideWinner();
+  updateLegend(feed.current().players);
 }
 
 /* ---------------- legend ---------------- */
@@ -743,7 +690,7 @@ function drawFinishBursts() {
   });
 }
 
-function drawObstacle(obstacle) {
+function drawObstacle(obstacle, lanes) {
   const trueDepth = obstacle.x - camera.x;
   if (trueDepth < NEAR_DEPTH || trueDepth > DRAW_DISTANCE) return;
   const alpha = depthFade(trueDepth);
@@ -777,7 +724,7 @@ function drawObstacle(obstacle) {
   }
 }
 
-function drawPowerups() {
+function drawPowerups(powerups, lanes) {
   powerups.forEach((pw) => {
     if (pw.collected) return;
     drawPowerup(pw.x, laneLateral(pw.lane, lanes));
@@ -816,7 +763,7 @@ function drawPowerup(ox, lateral) {
 
 
 
-function drawRacer(player, index, now, delta) {
+function drawRacer(player, index, now, delta, lanes) {
   const lateral = laneLateral(player.lane || 1, lanes);
   const at = project(player.x || 0, lateral);
   const radius = PLAYER_RADIUS * at.scale;
@@ -976,7 +923,7 @@ function drawRacer(player, index, now, delta) {
   worldCtx.globalAlpha = 1;
 }
 
-function drawLeaderCrown(player) {
+function drawLeaderCrown(player, lanes) {
   const at = project(player.x || 0, laneLateral(player.lane || 1, lanes));
   const radius = PLAYER_RADIUS * at.scale;
   if (at.depth < NEAR_DEPTH * 0.6) return;
@@ -994,7 +941,7 @@ function drawLeaderCrown(player) {
   worldCtx.stroke();
 }
 
-function drawSpeedLines(player, speedFactor) {
+function drawSpeedLines(player, speedFactor, lanes) {
   if (speedFactor < 0.45) return;
   const at = project(player.x || 0, laneLateral(player.lane || 1, lanes));
   const radius = PLAYER_RADIUS * at.scale;
@@ -1048,13 +995,13 @@ function adjust(hex, amount) {
 
 /* ---------------- the shot ---------------- */
 
-function draw(world, now, dt) {
+function draw(world, view, now, dt) {
   worldCtx.clearRect(0, 0, VIEW.w, VIEW.h);
 
   const players = (world && world.players) || [];
-  const finishX = world && world.finish_x;
+  const { lanes, obstacles, powerups, finishX } = view;
   const travelled = players.reduce((max, p) => Math.max(max, p.x || 0), 0);
-  const ended = currentState === 'ended' && players.length > 0;
+  const ended = view.phase === 'ended' && players.length > 0;
 
   // The camera rides CAMERA_DISTANCE behind the leader, or parks behind the
   // start line while there is nobody to follow. It trails CAMERA_PULLBACK
@@ -1072,15 +1019,12 @@ function draw(world, now, dt) {
   }
   camera.x = (players.length ? travelled : 0) - camera.distance;
 
-  players.forEach((player) => {
-    prevBoosting.set(player.id, Boolean(player.boosting));
-  });
   // Finish bursts: a player who just crossed the line gets a burst at the gate.
   for (let i = finishBursts.length - 1; i >= 0; i -= 1) {
     finishBursts[i].life -= dt;
     if (finishBursts[i].life <= 0) finishBursts.splice(i, 1);
   }
-  players.forEach((player, index) => {
+  players.forEach((player) => {
     const y = player.y || 0;
     const wasAir = (prevAir.get(player.id) || 0) > 0.5;
     if (wasAir && y <= 0.5) {
@@ -1099,7 +1043,7 @@ function draw(world, now, dt) {
     }
   });
 
-  const ahead = sampleWorld(now - INTERP_DELAY_MS - 70);
+  const ahead = feed.sample(now - INTERP_DELAY_MS - 70);
   const prevX = new Map(((ahead && ahead.players) || []).map((p) => [p.id, p.x || 0]));
   let fastest = 0;
   players.forEach((player) => {
@@ -1117,8 +1061,8 @@ function draw(world, now, dt) {
   drawGround();
   drawRoad();
   drawMarkings(lanes);
-  obstacles.forEach((obstacle) => drawObstacle(obstacle));
-  drawPowerups();
+  obstacles.forEach((obstacle) => drawObstacle(obstacle, lanes));
+  drawPowerups(powerups, lanes);
   drawFinishBursts();
   drawStartLine();
   if (finishX) drawFinish(finishX);
@@ -1131,7 +1075,7 @@ function draw(world, now, dt) {
   order.forEach(({ player, index }) => {
     const before = prevX.get(player.id);
     const delta = before === undefined ? 0 : (player.x || 0) - before;
-    drawRacer(player, index, now, delta);
+    drawRacer(player, index, now, delta, lanes);
   });
 
   if (players.length > 1) {
@@ -1145,8 +1089,8 @@ function draw(world, now, dt) {
     if (leaderIndex >= 0) {
       const leader = players[leaderIndex];
       if ((leader.x || 0) > 4) {
-        drawLeaderCrown(leader);
-        drawSpeedLines(leader, speedFactor);
+        drawLeaderCrown(leader, lanes);
+        drawSpeedLines(leader, speedFactor, lanes);
       }
     }
   }
@@ -1187,17 +1131,18 @@ function frame(now) {
 
   const dt = lastFrameTime ? now - lastFrameTime : 16;
   lastFrameTime = now;
+  const view = feed.current();
   if (debug) {
     fpsSamples.push(dt);
     if (fpsSamples.length > 120) {
       const avg = fpsSamples.reduce((a, b) => a + b, 0) / fpsSamples.length;
       fpsSamples = [];
-      console.log(`fps=${(1000 / avg).toFixed(1)} snapshots=${snapshots.length}`);
+      console.log(`fps=${(1000 / avg).toFixed(1)} players=${view.players.length}`);
     }
   }
 
-  const world = sampleWorld(now - INTERP_DELAY_MS);
-  draw(world, now, dt);
+  const world = feed.sample(now - INTERP_DELAY_MS);
+  draw(world, view, now, dt);
 }
 
 /* ---------------- websocket ---------------- */
@@ -1226,47 +1171,42 @@ async function connect() {
         );
       }
 
-      switch (msg.type) {
-        case 'state': {
-          const newSession = Boolean(msg.code) && msg.code !== currentCode;
+      // The feed consumes the Game Event; every branch below only projects the
+      // resulting view onto HUD chrome and timers.
+      const previousPhase = feed.current().phase;
+      const { type, newSession } = feed.apply(msg);
+      const view = feed.current();
+
+      switch (type) {
+        case 'state':
           if (newSession) {
-            currentCode = msg.code;
             // Drop the finished race so nobody lingers at the old finish line.
-            resetWorld();
-            hideWinner();
+            resetSessionChrome();
           }
-          setPlayerCount(msg.player_count, msg.max_players);
-          if (msg.state === 'waiting') {
-            setState('waiting');
-            joinCode.textContent = msg.code;
+          setPlayerCount(view.playerCount, view.maxPlayers);
+          if (view.phase === 'waiting') {
+            setState('waiting', previousPhase);
+            joinCode.textContent = view.code;
             joinInfo.classList.remove('hidden');
           } else {
-            setState(msg.state);
+            setState(view.phase, previousPhase);
             joinInfo.classList.add('hidden');
           }
           break;
-        }
         case 'countdown_started':
-          setState('countdown');
+          setState('countdown', previousPhase);
           startCountdown(msg.time_remaining);
           hideWinner();
           break;
         case 'game_started':
-          setState('playing');
+          setState('playing', previousPhase);
           joinInfo.classList.add('hidden');
           hideWinner();
-          if (Array.isArray(msg.obstacles)) {
-            obstacles = msg.obstacles;
-          }
-          if (Array.isArray(msg.powerups)) {
-            powerups = msg.powerups;
-          }
           if (msg.time_remaining !== undefined) {
             startGameTimer(msg.time_remaining);
           }
           break;
         case 'world':
-          pushWorld(msg);
           break;
         case 'game_ended':
           if (gameTimerInterval) {
@@ -1274,27 +1214,20 @@ async function connect() {
             gameTimerInterval = null;
           }
           timerDisplay.classList.add('hidden');
-          setState('ended');
+          setState('ended', previousPhase);
           joinInfo.classList.add('hidden');
-          showWinner(msg.winner, msg.next_race_in);
+          showWinner(view.winner, view.nextRaceIn);
           break;
         case 'next_race_ready':
-          setNextRaceReady(msg.ready_count, msg.player_count);
+          setNextRaceReady(view.readyCount, view.readyTotal);
           break;
         case 'player_joined':
-          setPlayerCount(msg.player_count, msg.max_players || 6);
+          setPlayerCount(view.playerCount, view.maxPlayers || 6);
           if (Array.isArray(msg.players)) {
-            updateLegend(msg.players);
-            // Show joined players on the road right away, even before the race
-            // starts. Track geometry is left out: the Finish gate and the camera
-            // wait for the first real world message rather than a second copy.
-            const pseudo = { players: msg.players };
-            latestWorld = pseudo;
-            snapshots.length = 0;
-            snapshots.push({ t: performance.now(), data: pseudo });
+            updateLegend(view.players);
           }
-          if (currentState === 'waiting') {
-            setState('waiting');
+          if (view.phase === 'waiting') {
+            setState('waiting', previousPhase);
           }
           break;
         default:

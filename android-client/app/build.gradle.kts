@@ -51,4 +51,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // The protocol seam is pure Kotlin over JSON, so it is tested on the JVM;
+    // android.jar's org.json stubs throw, hence the real implementation here.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
