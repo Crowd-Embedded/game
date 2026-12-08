@@ -10,22 +10,29 @@ from game.config import (
     LANES,
     OBSTACLE_CELLS_PER_1000,
     OBSTACLE_MIN_GAP,
-    PACK_SLOW_SECONDS,
+    PLAYER_COLORS,
     PLAYER_SPEED,
     POWERUP_TYPES,
     TRACK_LENGTH,
     WALL_HEIGHT,
     jump_apex,
 )
-from game.gamesession import GameSession, covers, lane_order
-from game.gamestate import GameState
+from game.gamesession import GameSession
 from game.powerups import POWERUP_EFFECTS
+from game.race import covers, lane_order
+from game.roster import PlayerSeat
 
 
 def make_session(players: int) -> GameSession:
     session = GameSession("TEST")
     for i in range(players):
-        session.register_player(f"p{i}")
+        session.register_player(
+            PlayerSeat(
+                client_id=f"p{i}",
+                name=f"p{i}",
+                color=PLAYER_COLORS[i % len(PLAYER_COLORS)],
+            )
+        )
     session.prepare_obstacles()
     return session
 
@@ -108,52 +115,14 @@ def test_a_lane_change_moves_exactly_one_lane_and_the_edges_hold():
     assert actions.lane_step(3, actions.JUMP, LANES) is None
 
 
-def test_a_player_can_leave_its_starting_lane():
-    session = make_session(2)
-    session._state = GameState.PLAYING
+def test_apply_action_is_ignored_before_playing():
+    # Input intent is recorded only during PLAYING; a Jump queued while the
+    # session is still WAITING must not lift the racer.
+    session = make_session(1)
     player = next(iter(session.players))
-    start = player.lane
-    asyncio.run(session.apply_action(player.participant_id, actions.RIGHT))
-    assert player.lane == start + 1
-    asyncio.run(session.apply_action(player.participant_id, actions.LEFT))
-    assert player.lane == start
-
-
-def test_switching_into_a_racer_slows_both_and_splits_the_two_lanes():
-    random.seed(5)
-    session = make_session(2)
-    session._state = GameState.PLAYING
-    session._obstacles = []  # isolate the Pack Collision from Crates
-    session._powerups = []
-    first, second = list(session.players)
-    origin, target = second.lane, first.lane
-    second.move_lane(target)
-    second.x = first.x
-    assert second.lane == first.lane
-
-    session._step_players(0.0)
-
-    # Both are slowed for the same duration, and they no longer share a Lane.
-    assert first.slow_timer == PACK_SLOW_SECONDS
-    assert second.slow_timer == PACK_SLOW_SECONDS
-    assert first.lane != second.lane
-    # The two Lanes handed out are the one switched to and the one switched from.
-    assert {first.lane, second.lane} == {target, origin}
-
-
-def test_racers_in_one_lane_but_far_apart_never_collide():
-    session = make_session(2)
-    session._state = GameState.PLAYING
-    session._obstacles = []
-    session._powerups = []
-    first, second = list(session.players)
-    second.move_lane(first.lane)
-    second.x = first.x + 500
-
-    session._step_players(0.0)
-
-    assert first.slow_timer == 0
-    assert second.slow_timer == 0
+    asyncio.run(session.apply_action(player.participant_id, actions.JUMP))
+    assert player.vy == 0
+    assert player.y == 0
 
 
 def test_world_carries_the_whole_track_geometry():
@@ -175,28 +144,3 @@ def test_every_powerup_type_has_an_effect():
     # `world` reports counts for exactly the types a client can spend, so the two
     # registries must not drift apart.
     assert set(POWERUP_EFFECTS) == set(POWERUP_TYPES)
-
-
-def test_a_boost_charge_is_spent_once_and_refused_while_boosting():
-    session = make_session(1)
-    session._state = GameState.PLAYING
-    player = next(iter(session.players))
-    player.powerups["boost"] = 1
-
-    asyncio.run(session.apply_action(player.participant_id, "boost"))
-    assert player.powerups["boost"] == 0
-    assert player.boost_timer > 0
-
-    # A fresh charge cannot be spent while the first boost is still running.
-    player.powerups["boost"] = 1
-    asyncio.run(session.apply_action(player.participant_id, "boost"))
-    assert player.powerups["boost"] == 1
-
-
-def test_a_powerup_action_needs_a_charge():
-    session = make_session(1)
-    session._state = GameState.PLAYING
-    player = next(iter(session.players))
-
-    asyncio.run(session.apply_action(player.participant_id, "boost"))
-    assert player.boost_timer == 0

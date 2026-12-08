@@ -6,14 +6,14 @@ first step of `check`.
 ## `check`
 
 Runs `./scripts/check.sh` on every push and pull request, after installing
-`requirements-dev.txt` and node 22. That script covers `backend/` and `frontend/` only;
-`android-client/` has no local gate.
+`requirements-dev.txt` and node 22. That script covers `backend/` and `frontend/`;
+`android-client/` has its own Nix dev-shell gate.
 
 ## `android`
 
-Builds the debug APK on every pull request, on every push to `main`, and on demand.
-The Nix store is cached between runs, because the android-nixpkgs SDK is the slowest
-thing to fetch.
+Runs `testDebugUnitTest` and builds the debug APK on every pull request, on every push
+to `main`, and on demand. The Nix store is cached between runs, because the
+android-nixpkgs SDK is the slowest thing to fetch.
 
 - **Pull requests** publish the APK as an artifact *and* attach it to an `apk-pr-<number>`
   prerelease, then upsert a single comment carrying the download link. Artifact URLs
@@ -24,7 +24,7 @@ thing to fetch.
 
 Cold dependency resolution occasionally cannot reach the Gradle plugin repositories
 from a hosted runner — it produced a "plugin not found" failure on this workflow's first
-run that the identical build passed on retry. The build step retries once.
+run that the identical build passed on retry. The test/build step retries once.
 
 ## Reading a failed run
 

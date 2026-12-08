@@ -8,7 +8,7 @@
 # ruff is a verdict about something else. The banner names the version in use.
 #
 # android-client/ is not covered here — a Kotlin change needs
-# `cd android-client && nix develop -c ./gradlew assembleDebug`.
+# `cd android-client && nix develop -c ./gradlew testDebugUnitTest assembleDebug`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -58,6 +58,15 @@ echo "==> ruff format --check"
 echo "==> pytest"
 "$PYTHON" -m pytest -q
 
+echo "==> node --check frontend/feed.js"
+# A skipped check still exits 0, so skipping this would let the gate report success
+# without verifying the spectator feed at all.
+if command -v node >/dev/null 2>&1; then
+  node --check frontend/feed.js
+else
+  nix run nixpkgs#nodejs -- --check frontend/feed.js
+fi
+
 echo "==> node --check frontend/app.js"
 # A skipped check still exits 0, so skipping this would let the gate report success
 # without verifying the spectator script at all.
@@ -65,4 +74,13 @@ if command -v node >/dev/null 2>&1; then
   node --check frontend/app.js
 else
   nix run nixpkgs#nodejs -- --check frontend/app.js
+fi
+
+echo "==> node --test frontend/tests/*.test.js"
+# The feed tests are part of the gate, so Game Event handling is checked without
+# a browser. Node 22 takes files rather than a directory, so name them.
+if command -v node >/dev/null 2>&1; then
+  node --test frontend/tests/*.test.js
+else
+  nix run nixpkgs#nodejs -- --test frontend/tests/*.test.js
 fi

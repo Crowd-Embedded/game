@@ -120,7 +120,7 @@ class GameManager:
         self._publish(session)
         rotated, self._rotated = self._rotated, asyncio.Event()
         rotated.set()
-        await previous.finish()
+        await previous.close()
 
     async def _carry_seats(self, previous: GameSession, session: GameSession):
         # Walk the finished session so lane order (and therefore the start
@@ -136,9 +136,7 @@ class GameManager:
                 self.roster.release(player.participant_id)
                 continue
             previous.remove_player(player.participant_id)
-            await session.add_player(
-                player.participant_id, name=seat.name, color=seat.color
-            )
+            await session.add_player(seat)
 
     async def wait_for_rotation(self):
         await self._rotated.wait()

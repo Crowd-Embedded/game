@@ -55,11 +55,11 @@ jobs:
       # Cold dependency resolution occasionally fails to reach the plugin repos
       # from a hosted runner (it did on this workflow's first run, and the same
       # build passed on retry); one retry turns a red build into a slow green one.
-      - name: Build the debug APK
+      - name: Test and build the debug APK
         run: |
           set -euo pipefail
           for attempt in 1 2; do
-            if nix develop -c ./gradlew assembleDebug --console=plain; then
+            if nix develop -c ./gradlew testDebugUnitTest assembleDebug --console=plain; then
               exit 0
             fi
             echo "build attempt $attempt failed; retrying" >&2
