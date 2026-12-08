@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 from game import messages
 from game.config import (
     COUNTDOWN_SECONDS,
-    GAME_DURATION_SECONDS,
     MAX_PLAYERS,
     MIN_PLAYERS_TO_START,
 )
 from game.gamestate import GameState
+from game.race import FinishReason, RaceOutcome
 
 if TYPE_CHECKING:
     from game.gamesession import GameSession
@@ -66,7 +66,7 @@ class PlayingState(StateBehavior):
         session.mark_game_started()
         await session.broadcast(
             messages.game_started(
-                GAME_DURATION_SECONDS, session.obstacles, session.powerups
+                session.game_duration_seconds, session.obstacles, session.powerups
             )
         )
         await session.broadcast(
@@ -77,11 +77,12 @@ class PlayingState(StateBehavior):
     async def run(self, session: GameSession) -> GameState | None:
         try:
             await asyncio.wait_for(
-                session.finished.wait(), timeout=GAME_DURATION_SECONDS
+                session.finished.wait(), timeout=session.game_duration_seconds
             )
         except asyncio.TimeoutError:
-            if session.winner is None:
-                await session.end_game()
+            # The clock, not an event, ended this race: whoever crossed first
+            # still wins (or nobody does).
+            await session.finish(RaceOutcome(session.winner, FinishReason.TIME_LIMIT))
         return None
 
 

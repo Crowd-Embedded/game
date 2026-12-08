@@ -17,11 +17,11 @@
 - Colours come from the Player Seat, not from position in the session, so a Player who races again keeps the same colour
 - The Game Session only seats a Player Seat: it copies the seat's client_id, name and colour and assigns the start Lane; it never invents a name or colour
 - POST /api/v1/spectator/join returns spectator_id
-- GET /api/v1/debug/state returns the live session (state, players, positions, roster) — dev only
+- GET /api/v1/debug/state returns the live session (state, players, positions, winner, next_race_in, roster) — dev only
 - WS /api/v1/player/ws/{client_id} receives JSON events: state, countdown_started, game_started, world, player_eliminated, game_ended, next_race_ready, left
 - `state` is sent on every socket attach (including after a rotation), carrying the current Game Code, Game State and Player count, so a carried Player never re-joins just to learn the new code
 - WS /api/v1/player/ws/{client_id} accepts `{"type": "action", "action": "jump"}`, `"left"`, `"right"` and `"boost"` during play; during the result window it accepts `"play_again"` (opt in to the next race) and `"leave"` (give up the seat)
-- `game_ended` carries `next_race_in` (the opt-in window, in seconds); `next_race_ready` carries `ready_count` / `player_count`
+- `game_ended` carries `next_race_in` (the seconds still left in the result window, counted down from the moment the session entered ENDED); `next_race_ready` carries `ready_count` / `player_count`
 - One player socket survives session rotation: a Player who sends `play_again` is re-attached to the new session with the same client_id, name and colour. A Player who does not answer before rotation is released and receives `left`
 - WS /api/v1/spectator/ws/{spectator_id} receives state, countdown_started, game_started, world, game_ended, next_race_ready, player_joined
 - One spectator socket survives session rotation: it is re-attached to the new session automatically
@@ -38,7 +38,8 @@
 - Two racers in one Lane within `PACK_REACH` have a Pack Collision: both slow for `PACK_SLOW_SECONDS`, then a coin flip splits them between the Lane they are in and the one the mover came from, so a Lane Change can be thrown back. A third racer in the target Lane collides on the next tick
 - 60 Hz fixed timestep (`TICK_RATE`), world snapshots broadcast at 30 Hz (`SNAPSHOT_RATE`, an exact tick multiple)
 - The chase camera is also the kill line: any player more than `CAMERA_DISTANCE` behind the leader is eliminated — frozen, ignored by `apply_action`, and flagged `eliminated` in `players_state()`, announced with `player_eliminated`. An eliminated racer vacates its Lane, so it never blocks as an invisible Wall
-- A race ends when the winning Player has landed past `FINISH_X` (+40 px), when only one un-eliminated player remains (that survivor wins immediately, with no victory lap), or at `GAME_DURATION_SECONDS`. Crossing the line only marks a Player `finished`; jumping is then ignored even if a client sends it
+- A race ends when the winning Player has landed past `FINISH_X` (+40 px), when only one un-eliminated player remains (that survivor wins immediately, with no victory lap), or at `GAME_DURATION_SECONDS` — the time limit ends the race with the current winner, or with none if nobody has crossed. Crossing the line only marks a Player `finished`; jumping is then ignored even if a client sends it
+- Every ending is one transition, `GameSession.finish(outcome)`: it records the winner and ENDED time, enters ENDED, broadcasts the final `world` plus `game_ended` / `next_race_ready`, and sets `finished` once. The result window is measured from that ENDED time
 - `world` carries `track_length`, `finish_x`, `catch_up_distance` and `lanes`, plus `players[].lane`; `obstacles` is a flat list of `{id, kind, x, lane, span, height}` with stable ids and `powerups` a flat list of `{id, type, x, lane}`. Every client draws the same geometry the server simulates and keeps no copy of its own
 - Winning is decided on the server; `game_ended` carries `{id, name, color}` for the winner
 
