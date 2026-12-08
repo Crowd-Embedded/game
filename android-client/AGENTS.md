@@ -3,6 +3,8 @@
 ## Commands
 
 - Build: `nix develop -c ./gradlew assembleDebug`
+- Unit tests: `nix develop -c ./gradlew testDebugUnitTest` (JUnit 4 on the JVM;
+  no emulator needed). CI runs this before the APK build in the same job.
 - Install on a device: `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - CI builds the APK on every pull request (`.github/workflows/android.yml`) with the
   same `nix develop` command, uploads it as an artifact, and attaches it to an
@@ -15,8 +17,15 @@
 
 - Kotlin + Jetpack Compose (Material 3); one screen with landing and controller
   modes, no navigation library.
-- `PlayerViewModel` owns the HTTP join and the WebSocket; the UI reads one
-  `StateFlow<PlayerUiState>` and sends intents back.
+- `PlayerViewModel` owns the HTTP join, the WebSocket and retry policy; the UI
+  reads one `StateFlow<PlayerUiState>` and sends intents back.
+- `Protocol.kt` is the pure seam between the socket and that state: `decode`
+  owns every wire name and JSON shape, `reduce` owns phase transitions and the
+  new-Game-Code reset, and `resetFor` is the one reset for join/stop/playOnce.
+  Side effects stay in the view model (`left` completes `Released`, `game_ended`
+  with autojoin sends `play_again`). Add a new message by extending
+  `SessionEvent`, `decode`, `reduce` and `ProtocolTest`, not by switching on
+  `JSONObject` in the view model.
 - Join flow: `GET /api/v1/code`, `POST /api/v1/player/join` with
   `{code, name[, client_id]}`, then `WS /api/v1/player/ws/{client_id}`. The
   name is required and must be free: a 409 comes back as `ProblemKind.NAME_TAKEN`
@@ -46,6 +55,9 @@
 
 - `app/src/main/java/com/crowdlunch/client/PlayerViewModel.kt` — join, HTTP,
   WebSocket, session loop, UI state
+- `app/src/main/java/com/crowdlunch/client/Protocol.kt` — typed session events,
+  socket decode, state reduce and reset
+- `app/src/test/java/com/crowdlunch/client/ProtocolTest.kt` — protocol seam tests
 - `app/src/main/java/com/crowdlunch/client/ui/PlayerScreen.kt` — landing and
   controller screens
 - `app/src/main/java/com/crowdlunch/client/ui/Components.kt` — shared UI
