@@ -27,6 +27,7 @@
 
 ## Simulation
 
+- The rules below live in `game/race.py`; `game/gamesession.py` only drives them and owns the sockets, Game State and broadcast
 - The server is authoritative: every racer runs forward on its own at `PLAYER_SPEED`; the inputs are a Lane Change (`left` / `right`), a jump, and a held boost charge (`game/actions.py`)
 - A Track is always `LANES` (6) wide whatever the number of Players, because a Wall needs a Lane to escape into (ADR-0001). A Lane holds one racer; the start grid fills from the middle out
 - A Lane Change steps exactly one Lane, instantly, at no speed cost, and is allowed mid-jump. Stepping off either end is ignored rather than wrapped
@@ -43,10 +44,11 @@
 ## Layout
 
 - `game/config.py` — tunables (speed, track length, rates, names, colours)
-- `game/gamesession.py` — tick loop, movement, finish detection, broadcast
+- `game/race.py` — Track layout, racers, fixed-timestep rules, Pack Collision, Elimination, winner and outcome
+- `game/gamesession.py` — participant sockets, Game State transitions, timing and broadcast
 - `game/powerups.py` — the effect each powerup type has when its charge is spent
 - `game/states.py` — WAITING / COUNTDOWN / PLAYING behaviour
 - `game/roster.py` — Player Seats (name, colour, next-race opt-in) that outlive a session
 - `game/gamemanager.py` — session rotation, the result window, carrying opted-in seats
 - `api/` — HTTP join endpoints and the player/spectator WebSockets
-- `tests/` — pytest invariants: race fits the time limit, obstacle density and gaps span the Track, no x blocks every Lane, a Crate is jumpable and a Wall is not, Lane Changes clamp at the edges, a Pack Collision splits two racers, `world` carries the geometry, seats keep identity across sessions
+- `tests/` — pytest invariants: race fits the time limit, obstacle density and gaps span the Track, no x blocks every Lane, a Crate is jumpable and a Wall is not, Lane Changes clamp at the edges, a Pack Collision splits two racers, `world` carries the geometry, seats keep identity across sessions; `tests/test_race.py` drives the race rules through `Race` directly
