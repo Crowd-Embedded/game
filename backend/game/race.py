@@ -40,6 +40,8 @@ from game.powerups import POWERUP_EFFECTS
 class FinishReason(StrEnum):
     FINISH = "finish"
     LAST_STANDING = "last_standing"
+    TIME_LIMIT = "time_limit"
+    ABORTED = "aborted"
 
 
 @dataclass(frozen=True)

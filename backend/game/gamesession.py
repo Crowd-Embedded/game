@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import time
 from collections.abc import Callable
@@ -21,7 +22,7 @@ from game.config import (
 )
 from game.gamestate import GameState
 from game.participant import ParticipantSet, Player, Spectator
-from game.race import Race, lane_order
+from game.race import FinishReason, Race, RaceOutcome, lane_order
 from game.states import STATES, StateBehavior
 
 
@@ -32,6 +33,7 @@ class GameSession:
         states: dict[GameState, StateBehavior] | None = None,
         clock=time.monotonic,
         result_seconds: float = RESULT_SECONDS,
+        game_duration_seconds: float = GAME_DURATION_SECONDS,
         on_ended: Callable[[GameSession], None] | None = None,
     ):
         self.code = code
@@ -47,8 +49,10 @@ class GameSession:
         self._game_task: asyncio.Task | None = None
         self._tick_task: asyncio.Task | None = None
         self.finished = asyncio.Event()
-        self._finishing: bool = False
+        self._ended_at: float | None = None
+        self._winner: dict | None = None
         self._result_seconds = result_seconds
+        self.game_duration_seconds = game_duration_seconds
         self._on_ended = on_ended
 
     def prepare_obstacles(self) -> None:
@@ -81,20 +85,19 @@ class GameSession:
 
     @property
     def winner(self) -> dict | None:
+        if self._state is GameState.ENDED:
+            return self._winner
         return self._race.winner
 
     @property
     def next_race_in(self) -> int | None:
-        seconds = int(self._result_seconds)
-        return seconds if seconds > 0 else None
-
-    @property
-    def game_task_done(self) -> bool | None:
-        return self._game_task.done() if self._game_task else None
-
-    @property
-    def tick_task_done(self) -> bool | None:
-        return self._tick_task.done() if self._tick_task else None
+        """Whole seconds left in the result window, measured from ENDED."""
+        if self._result_seconds <= 0:
+            return None
+        if self._state is not GameState.ENDED or self._ended_at is None:
+            return math.ceil(self._result_seconds)
+        elapsed = self._clock() - self._ended_at
+        return max(0, math.ceil(self._result_seconds - elapsed))
 
     def full(self) -> bool:
         return self.player_count >= MAX_PLAYERS
@@ -133,8 +136,9 @@ class GameSession:
             import logging
 
             logging.getLogger("race.session").exception("state machine failed")
-        finally:
-            self.finished.set()
+            # `_run` only exists once the session has started, so the abort
+            # transition can always end it (it is a no-op if already ENDED).
+            await self.finish(RaceOutcome(None, FinishReason.ABORTED))
 
     def register_player(
         self, client_id: str, name: str | None = None, color: str | None = None
@@ -203,7 +207,7 @@ class GameSession:
         logging.getLogger("race.session").error(
             "game loop failed", exc_info=task.exception()
         )
-        asyncio.create_task(self.end_game())
+        asyncio.create_task(self.finish(RaceOutcome(None, FinishReason.ABORTED)))
 
     async def _game_loop(self):
         """Fixed-timestep simulation; snapshots go out on an exact tick multiple."""
@@ -236,9 +240,10 @@ class GameSession:
                 await self.broadcast(
                     messages.player_eliminated(player.participant_id, player.name)
                 )
-            if step.outcome is not None and not self._finishing:
-                self._finishing = True
-                asyncio.create_task(self._finish_race())
+            if step.outcome is not None:
+                # The Race reported the one outcome; finish owns everything after.
+                await self.finish(step.outcome)
+                return
 
             if ticks % snapshot_every == 0:
                 snapshots_sent += 1
@@ -288,25 +293,31 @@ class GameSession:
                 flush=True,
             )
 
-    async def _finish_race(self):
-        """Send the final world frame plus the result, then end the session."""
+    async def finish(self, outcome: RaceOutcome):
+        """The one transition to ENDED: result, result window, finished event."""
+        if self._state is GameState.ENDED:
+            return
+        self._ended_at = self._clock()
+        self._winner = outcome.winner
+        tick_task = self._tick_task
+        # A race may finish from inside its own tick; cancelling that task
+        # would cancel the broadcast that follows.
+        if (
+            tick_task is not None
+            and not tick_task.done()
+            and tick_task is not asyncio.current_task()
+        ):
+            tick_task.cancel()
+        await self._enter(GameState.ENDED)
+        # Drop every seat's opt-in before anyone sees the result, so a Player
+        # answering the prompt is opting in to the *next* race, not this one.
+        if self._on_ended is not None:
+            self._on_ended(self)
         await self.broadcast(
             messages.world(
                 self.players_state(), self._race.obstacles, self._race.all_powerups
             )
         )
-        await self.end_game()
-
-    async def end_game(self):
-        if self._state != GameState.PLAYING:
-            return
-        if self._tick_task and not self._tick_task.done():
-            self._tick_task.cancel()
-        self._state = GameState.ENDED
-        # Drop every seat's opt-in before anyone sees the result, so a Player
-        # answering the prompt is opting in to the *next* race, not this one.
-        if self._on_ended is not None:
-            self._on_ended(self)
         await self.broadcast(messages.game_ended(self.winner, self.next_race_in))
         await self.broadcast(messages.next_race_ready(0, self.player_count))
         self.finished.set()
@@ -325,11 +336,11 @@ class GameSession:
 
     def remaining_game_time(self) -> int:
         if self._game_started_at is None:
-            return GAME_DURATION_SECONDS
+            return math.ceil(self.game_duration_seconds)
         elapsed = self._clock() - self._game_started_at
-        return max(0, GAME_DURATION_SECONDS - int(elapsed))
+        return max(0, math.ceil(self.game_duration_seconds - elapsed))
 
-    async def finish(self):
+    async def close(self):
         # Player sockets follow the Game Lifecycle now: the player endpoint
         # closes the seats that were not carried into the next session. Merely
         # dropping the session's references lets a released Player receive its
