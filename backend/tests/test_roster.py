@@ -3,10 +3,11 @@ import asyncio
 import pytest
 
 from game import messages
+from game.attachment import ViewerRole, attach_messages
 from game.gamemanager import GameManager
 from game.gamesession import GameSession
 from game.gamestate import GameState
-from game.messages import SessionSnapshot, player_init
+from game.messages import SessionSnapshot
 from game.roster import NameTaken, Roster
 
 
@@ -105,11 +106,11 @@ def test_game_ended_carries_the_next_race_window():
     assert "next_race_in" not in messages.game_ended()
 
 
-def test_player_init_names_the_session_for_a_carried_player():
+def test_attach_names_the_session_for_a_carried_player():
     # A Player carried into a fresh session must learn the new Game Code and
     # phase without re-joining; that is what the leading state message is for.
     session = GameSession("NEXT")
-    init = player_init(SessionSnapshot.of(session))
+    init = attach_messages(SessionSnapshot.of(session), ViewerRole.PLAYER)
     assert init[0]["type"] == "state"
     assert init[0]["code"] == "NEXT"
     assert init[0]["state"] == GameState.WAITING.value

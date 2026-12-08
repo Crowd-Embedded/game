@@ -4,9 +4,10 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 
 from api.deps import get_manager
+from game.attachment import ViewerRole, attach_messages, follow_sessions
 from game.gamemanager import GameManager
 from game.gamesession import GameSession
-from game.messages import SessionSnapshot, spectator_init
+from game.messages import SessionSnapshot
 
 router = APIRouter()
 
@@ -21,11 +22,15 @@ async def spectator_join(manager: GameManager = Depends(get_manager)):
 
 
 async def _send_init(
-    websocket: WebSocket, session: GameSession, spectator_id: str, ready_count: int = 0
+    websocket: WebSocket,
+    manager: GameManager,
+    session: GameSession,
+    spectator_id: str,
 ):
+    # A spectator follows sessions, so it may arrive before this session knows it.
     session.attach_spectator(spectator_id, websocket)
-    snapshot = SessionSnapshot.of(session, ready_count)
-    for message in spectator_init(snapshot):
+    snapshot = SessionSnapshot.of(session, manager.ready_count(session))
+    for message in attach_messages(snapshot, ViewerRole.SPECTATOR):
         await websocket.send_json(message)
 
 
@@ -51,33 +56,19 @@ async def spectator_endpoint(
     """One long-lived socket that follows the game across session rotations."""
     await websocket.accept()
 
+    async def attach(session: GameSession):
+        await _send_init(websocket, manager, session, spectator_id)
+
+    def detach(session: GameSession):
+        session.detach_spectator(spectator_id)
+
     disconnected = asyncio.Event()
     receive_task = asyncio.create_task(_watch_disconnect(websocket, disconnected))
-    session: GameSession | None = None
     try:
-        while not disconnected.is_set():
-            current = manager.current_game
-            if current is not None and current is not session:
-                if session is not None:
-                    session.detach_spectator(spectator_id)
-                session = current
-                if not disconnected.is_set():
-                    await _send_init(
-                        websocket, session, spectator_id, manager.ready_count(session)
-                    )
-
-            rotation = asyncio.create_task(manager.wait_for_rotation())
-            closed = asyncio.create_task(disconnected.wait())
-            done, pending = await asyncio.wait(
-                {rotation, closed}, return_when=asyncio.FIRST_COMPLETED
-            )
-            for task in pending:
-                task.cancel()
+        await follow_sessions(manager, disconnected, attach=attach, detach=detach)
     except WebSocketDisconnect:
         pass
     finally:
         disconnected.set()
-        if session is not None:
-            session.detach_spectator(spectator_id)
         if not receive_task.done():
             receive_task.cancel()

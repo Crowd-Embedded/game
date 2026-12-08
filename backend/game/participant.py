@@ -2,7 +2,6 @@ import asyncio
 import logging
 import os
 import time
-from contextlib import suppress
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -14,7 +13,6 @@ SEND_TIMEOUT_SECONDS = 1.0
 
 class Participant:
     keep_on_detach = True
-    close_on_finish = False
 
     def __init__(self, participant_id: str):
         self.participant_id = participant_id
@@ -52,17 +50,9 @@ class Participant:
                     "slow send %.0fms to %s", elapsed * 1000, self.participant_id
                 )
 
-    async def close(self):
-        if not self.websocket:
-            return
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await self.websocket.close(code=1000)
-        self.websocket = None
-
 
 class Player(Participant):
     keep_on_detach = True
-    close_on_finish = False
 
     def __init__(
         self,
@@ -113,7 +103,6 @@ class Player(Participant):
 
 class Spectator(Participant):
     keep_on_detach = False
-    close_on_finish = True
 
 
 class ParticipantSet:
@@ -158,15 +147,6 @@ class ParticipantSet:
         so the Game Lifecycle removes the old seat before closing the session.
         """
         return self._participants.pop(participant_id, None)
-
-    async def send_all(self, message: dict):
-        for participant in list(self._participants.values()):
-            await participant.send(message)
-
-    async def close_all(self):
-        for participant in list(self._participants.values()):
-            await participant.close()
-        self._participants.clear()
 
     def clear(self):
         self._participants.clear()
